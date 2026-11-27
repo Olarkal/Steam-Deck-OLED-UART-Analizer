@@ -26,7 +26,7 @@ A tool for repair technicians. Hook a USB-UART adapter to the EC of a Steam Deck
 - POST code decoding: Insyde H2O (`0x02XX`) and AMD AGESA (`0xE0XX` ABL / memory, `0xA5XX` PSP, `0xA9XX` NBIO, `0xAFXX` FCH).
 - 20 start-up stages with time, expected time (from G3 → S5) and deviation Δ.
 - Hang detection: sequencer stalled, board stuck in S5/S3, no PLTRST after S0, BIOS stuck on one code, memory training error, EC reboot.
-- "UART pinout" window with photos of the connection points for OLED and LCD.
+- "UART pinout" window with photos of the connection points.
 - Log saving; interface in Ukrainian, Russian and English.
 
 ## Colours
@@ -111,7 +111,8 @@ All logs come from a working DA0F7GMBAE0 rev E board, EC G01090. `python tests/c
 
 ## Limitations
 
-- Tuned for **Steam Deck OLED** (EC ITE IT81302). On LCD (EC IT5570) the log may differ.
+- **Steam Deck OLED** only (EC ITE IT81302).
+- **Steam Deck LCD is not supported:** its EC (ITE IT5570) firmware has no UART output at all — no output code, no messages, and the firmware sets the TX pin as a plain input. Checked in the EC firmware from BIOS F7A0133 and on a real board: connecting UART on an LCD gives nothing.
 - Signals named in `P_Seq` hints are **assumptions** based on a Chromebook IT8320 reference and are marked "assumed". Exact mapping needs a scope.
 - AMD codes come from AGESA tables of server boards (Gigabyte MJ11-EC0, MZ01-CEx). Some numbers may differ on the Van Gogh APU.
 - Codes found in no table are shown grey without decoding.

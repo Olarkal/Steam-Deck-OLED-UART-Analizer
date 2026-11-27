@@ -32,7 +32,7 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.4.2"
+APP_VER = "1.4.3"
 APP_SITE = "https://repair-fix.pp.ua"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.pp.ua"
 
@@ -61,7 +61,7 @@ UI = {
         "hint": "Подсказка:",
         "wiring": "Распиновка UART", "wiring_title": "Распиновка UART Steam Deck",
         "wiring_text": "Точка «UART RX» на плате → вход RX адаптера USB-UART (EC передаёт, адаптер принимает).\nGND → GND адаптера. TX адаптера не подключать.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Сначала подключите и запустите запись, потом подавайте АКБ / зарядку.",
-        "lcd_note": "Steam Deck LCD — EC ITE IT5570. Анализатор настроен на OLED: на LCD лог может отличаться.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): UART-лога нет — в прошивке EC вывод в UART не реализован (проверено по прошивке и на плате). Программа работает только с Steam Deck OLED.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
     "uk": {
@@ -85,7 +85,7 @@ UI = {
         "hint": "Підказка:",
         "wiring": "Розпіновка UART", "wiring_title": "Розпіновка UART Steam Deck",
         "wiring_text": "Точка «UART RX» на платі → вхід RX адаптера USB-UART (EC передає, адаптер приймає).\nGND → GND адаптера. TX адаптера не підключати.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Спочатку підключіть і запустіть запис, потім подавайте АКБ / зарядку.",
-        "lcd_note": "Steam Deck LCD — EC ITE IT5570. Аналізатор налаштовано на OLED: на LCD лог може відрізнятися.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): UART-логу немає — у прошивці EC вивід в UART не реалізовано (перевірено по прошивці та на платі). Програма працює лише зі Steam Deck OLED.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
     "en": {
@@ -109,7 +109,7 @@ UI = {
         "hint": "Hint:",
         "wiring": "UART pinout", "wiring_title": "Steam Deck UART pinout",
         "wiring_text": "Board point \u201cUART RX\u201d → RX input of the USB-UART adapter (EC transmits, adapter receives).\nGND → adapter GND. Do not connect adapter TX.\n3.3 V adapter (not 5 V), 115200, 8N1. Connect and start capture first, then apply battery / charger.",
-        "lcd_note": "Steam Deck LCD — EC ITE IT5570. The analyzer is tuned for OLED: the LCD log may differ.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): no UART log — the EC firmware has no UART output (checked in the firmware and on a board). The program works with Steam Deck OLED only.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
 }
@@ -687,17 +687,16 @@ class App:
         win.transient(self.root)
         tk.Label(win, text=self.t("wiring_text"), justify="left", anchor="w", wraplength=780,
                  font=("Segoe UI", 10), padx=12, pady=10).pack(fill="x")
-        nb = ttk.Notebook(win)
-        nb.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        fr = ttk.Frame(win, padding=6)
+        fr.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         self._wire_imgs = []
-        for title, attr, note in (("Steam Deck OLED", "OLED", "oled_note"), ("Steam Deck LCD", "LCD", "lcd_note")):
-            fr = ttk.Frame(nb, padding=6)
-            if wi is not None:
-                img = tk.PhotoImage(data="".join(getattr(wi, attr)))
-                self._wire_imgs.append(img)
-                tk.Label(fr, image=img).pack()
-            tk.Label(fr, text=self.t(note), anchor="w", font=("Segoe UI", 10, "bold"), pady=6).pack(fill="x")
-            nb.add(fr, text=title)
+        if wi is not None:
+            img = tk.PhotoImage(data="".join(wi.OLED))
+            self._wire_imgs.append(img)
+            tk.Label(fr, image=img).pack()
+        tk.Label(fr, text=self.t("oled_note"), anchor="w", font=("Segoe UI", 10, "bold"), pady=6).pack(fill="x")
+        tk.Label(fr, text=self.t("lcd_note"), anchor="w", justify="left", wraplength=780,
+                 font=("Segoe UI", 9), fg="#8a5a00").pack(fill="x")
 
     # ------------------------------------------------------------ порт
     def refresh_ports(self):
