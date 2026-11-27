@@ -120,7 +120,7 @@ All logs come from a working DA0F7GMBAE0 rev E board, EC G01090. `python tests/c
 ## Author
 
 **Repair-Fix** — game console and electronics repair.
-Website: [repair-fix.pp.ua](https://repair-fix.pp.ua)
+Website: [repair-fix.in.ua](https://repair-fix.in.ua)
 
 Found a mismatch or have a log from another board or console? Open an [Issue](../../issues).
 
@@ -129,7 +129,7 @@ Found a mismatch or have a log from another board or console? Open an [Issue](..
 The program is free.
 
 - **Code** — [GNU GPL v3](LICENSE). Free to use, including for commercial repair work, to modify and to redistribute. Modified versions must ship with source code under the same license and keep the copyright notice.
-- **Documentation, diagrams, tables and sample logs** (`docs/`, `samples/`) — [CC BY 4.0](docs/LICENSE.txt). Republish anywhere with a link to [repair-fix.pp.ua](https://repair-fix.pp.ua).
+- **Documentation, diagrams, tables and sample logs** (`docs/`, `samples/`) — [CC BY 4.0](docs/LICENSE.txt). Republish anywhere with a link to [repair-fix.in.ua](https://repair-fix.in.ua).
 - The **Repair-Fix** name and logo are not covered by the license: publish modified versions under a different name.
 
 © 2026 Repair-Fix

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Repair-Fix UART analyzer — аналізатор UART-логу EC.
-© 2026 Repair-Fix, https://repair-fix.pp.ua
+© 2026 Repair-Fix, https://repair-fix.in.ua
 License: GNU GPL v3 or later (see LICENSE). Вільна програма, без гарантій.
 Профіль: Steam Deck OLED (Galileo, EC ITE IT81302).
 
@@ -33,8 +33,8 @@ except ImportError:  # програма відкриває файли логів
 
 APP_NAME = "Repair-Fix UART analyzer"
 APP_VER = "1.4.3"
-APP_SITE = "https://repair-fix.pp.ua"
-APP_COPY = "© 2026 Repair-Fix · repair-fix.pp.ua"
+APP_SITE = "https://repair-fix.in.ua"
+APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
 
 OK, WARN, ERR, INFO, PLAIN = "ok", "warn", "err", "info", "plain"
 

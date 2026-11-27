@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Схеми підключення UART (фото плат). © 2026 Repair-Fix · repair-fix.pp.ua
+# Схеми підключення UART (фото плат). © 2026 Repair-Fix · repair-fix.in.ua
 OLED = (
     "iVBORw0KGgoAAAANSUhEUgAAAvMAAAGmCAMAAADGcPs8AAADAFBMVEX//////v/+/v/+/v7//P////z+/vz///L//PX/+O3/8M/9"
     "/v/9/f39/P/7/v77/fv7/fT6+vv6+vH69Of2+fb19ff19fX19ezu+fjx8e7t6+Xd7vHZ6Ov+3qH+0n//02r/zmj9yXT+yWj+yWH9"
