@@ -111,8 +111,8 @@ All logs come from a working DA0F7GMBAE0 rev E board, EC G01090. `python tests/c
 
 ## Limitations
 
-- **Steam Deck OLED** only (EC ITE IT81302).
-- **Steam Deck LCD is not supported:** its EC (ITE IT5570) firmware has no UART output at all — no output code, no messages, and the firmware sets the TX pin as a plain input. Checked in the EC firmware from BIOS F7A0133 and on a real board: connecting UART on an LCD gives nothing.
+- **Steam Deck OLED** (EC ITE IT81302) — text log at 115200, OLED mode.
+- **Steam Deck LCD** (EC ITE IT5570) — LCD mode. The stock EC prints nothing over UART, so it needs a diagnostic EC firmware that emits a binary stream at 19200 8N1. The program parses the frames and shows the power sequence, power rails and POST codes just like for OLED. Switch to LCD mode at the top. Firmware and the flashing workflow are in [`firmware/`](firmware/README.md).
 - Signals named in `P_Seq` hints are **assumptions** based on a Chromebook IT8320 reference and are marked "assumed". Exact mapping needs a scope.
 - AMD codes come from AGESA tables of server boards (Gigabyte MJ11-EC0, MZ01-CEx). Some numbers may differ on the Van Gogh APU.
 - Codes found in no table are shown grey without decoding.

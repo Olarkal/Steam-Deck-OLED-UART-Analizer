@@ -21,6 +21,7 @@ import threading
 import datetime
 import webbrowser
 import os
+import struct
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -32,7 +33,7 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.5.0"
+APP_VER = "1.6.0"
 APP_SITE = "https://repair-fix.in.ua"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
 
@@ -61,7 +62,7 @@ UI = {
         "hint": "Подсказка:",
         "wiring": "Распиновка UART", "wiring_title": "Распиновка UART Steam Deck",
         "wiring_text": "Точка «UART RX» на плате → вход RX адаптера USB-UART (EC передаёт, адаптер принимает).\nGND → GND адаптера. TX адаптера не подключать.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Сначала подключите и запустите запись, потом подавайте АКБ / зарядку.",
-        "lcd_note": "Steam Deck LCD (EC ITE IT5570): UART-лога нет — в прошивке EC вывод в UART не реализован (проверено по прошивке и на плате). Программа работает только с Steam Deck OLED.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не выводит. Лог получается только с диагностической прошивкой EC — двоичный поток на 19200 8N1. Точка TX на плате — «UART RX» (шарик M1 / GPE6), рядом с EC. GND → GND, адаптер 3,3 В, TX адаптера не подключать. Выберите режим LCD вверху. Обе ревизии платы — один EC, распиновка та же.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
     "uk": {
@@ -85,7 +86,7 @@ UI = {
         "hint": "Підказка:",
         "wiring": "Розпіновка UART", "wiring_title": "Розпіновка UART Steam Deck",
         "wiring_text": "Точка «UART RX» на платі → вхід RX адаптера USB-UART (EC передає, адаптер приймає).\nGND → GND адаптера. TX адаптера не підключати.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Спочатку підключіть і запустіть запис, потім подавайте АКБ / зарядку.",
-        "lcd_note": "Steam Deck LCD (EC ITE IT5570): UART-логу немає — у прошивці EC вивід в UART не реалізовано (перевірено по прошивці та на платі). Програма працює лише зі Steam Deck OLED.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не виводить. Лог отримується лише з діагностичною прошивкою EC — двійковий потік на 19200 8N1. Точка TX на платі — «UART RX» (кулька M1 / GPE6), поруч з EC. GND → GND, адаптер 3,3 В, TX адаптера не підключати. Виберіть режим LCD вгорі. Обидві ревізії плати — один EC, розпіновка та сама.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
     "en": {
@@ -109,7 +110,7 @@ UI = {
         "hint": "Hint:",
         "wiring": "UART pinout", "wiring_title": "Steam Deck UART pinout",
         "wiring_text": "Board point \u201cUART RX\u201d → RX input of the USB-UART adapter (EC transmits, adapter receives).\nGND → adapter GND. Do not connect adapter TX.\n3.3 V adapter (not 5 V), 115200, 8N1. Connect and start capture first, then apply battery / charger.",
-        "lcd_note": "Steam Deck LCD (EC ITE IT5570): no UART log — the EC firmware has no UART output (checked in the firmware and on a board). The program works with Steam Deck OLED only.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): no UART by default. A log is only available with the diagnostic EC firmware — a binary stream at 19200 8N1. Board TX point is \"UART RX\" (ball M1 / GPE6) next to the EC. GND → GND, 3.3 V adapter, do not connect adapter TX. Select LCD mode at the top. Both board revisions share the same EC and pinout.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
 }
@@ -140,6 +141,7 @@ STAGES = [
     ("os",      "ОС стартовала (ACPI enable)",      "ОС стартувала (ACPI enable)", "OS started (ACPI enable)",      None,  42.4,  2.0),
 ]
 STAGE_KEYS = [s[0] for s in STAGES]
+OLED_STAGES = STAGES
 
 # еталонні інтервали (с) для перевірки таймінгів
 REF_S0_TO_VW = 18.37      # S0 → VW PLTRST (PSP/ABL)
@@ -456,6 +458,7 @@ def L(lang, ru, uk, en=None):
 class Analyzer:
     """Розбір рядків логу. feed() повертає (рівень, розшифровка) і оновлює етапи."""
 
+    STAGES = OLED_STAGES
     TS = re.compile(r"\[(\d+\.\d+)")
     P80 = re.compile(r"P80 : \[(0x[0-9a-fA-F]+),(0x[0-9a-fA-F]+)\]")
 
@@ -774,6 +777,158 @@ class Analyzer:
         return WARN if WARN in lv else INFO
 
 
+
+# ===================================================== LCD (IT5570) binary profile
+
+LCD_SIGNALS=[("ACIN#",1,0,True),("VDDQ_PWRGD",4,1,False),("NBSWON#",1,3,True),("SUS_ON",2,4,False),
+("SLP_S3#",6,6,True),("RUN_ON",7,0,False),("S5_ON",6,2,False),("R_SYSPWROK",9,6,False),
+("VR_ON",8,3,False),("EC_RTC_RST",8,5,False),("ALL_SYS_PWRGD",8,4,False),("SLP_S4#",8,0,True),
+("R_RSMRST#_EC",2,3,True),("PLTRST#",3,4,True),("R_PCH_PWROK",3,5,False)]
+LCD_EVENTS={1:"BOOT",2:"STATE_BEGIN",5:"STATE_COMMIT",6:"POST_CHANGED",7:"STEP_ADVANCE"}
+
+# (key, ru, uk, en, expected_sec, tol)  -- еталон зі SSD (README р.0)
+LCD_STAGES=[
+ ("ec",     "Старт EC",                "Старт EC",                 "EC start",            None, None),
+ ("seq",    "Секвенсор питания (50)",  "Секвенсор живлення (50)",  "Power sequencer (50)",None,None),
+ ("s5",     "S5_ON дежурные шины",     "S5_ON чергові шини",       "S5_ON standby rails", None,None),
+ ("s0",     "S0 (state 10)",           "S0 (стан 10)",             "S0 (state 10)",       14.4, 3.0),
+ ("apu",    "APU стартовал (POST)",    "APU стартував (POST)",     "APU started (POST)",  46.8, 6.0),
+ ("pltrst", "PLTRST# снят",            "PLTRST# знято",            "PLTRST# released",    47.5, 6.0),
+ ("mem",    "Тренировка памяти (ABL)", "Тренування пам'яті (ABL)", "Memory training (ABL)",None,None),
+ ("bios",   "BIOS (Insyde)",           "BIOS (Insyde)",            "BIOS (Insyde)",       78.4, None),
+ ("logo",   "Логотип",                 "Логотип",                  "Logo",                82.9, None),
+ ("bootldr","Загрузчик (02FB)",        "Завантажувач (02FB)",      "Bootloader (02FB)",   84.2, None),
+ ("os",     "ОС (ACPI enable)",        "ОС (ACPI enable)",         "OS (ACPI enable)",    86.4, None),
+]
+LCD_KEYS=[s[0] for s in LCD_STAGES]
+LCD_PSP_TIMEOUT=45.0   # нет POST после S0 — норма до ~45 с
+
+class LcdDecoder:
+    """Инкрементальный разбор кадров A5 5A 02. len-байт задаёт размер."""
+    def __init__(self): self.buf=bytearray()
+    def feed(self,data):
+        self.buf.extend(data); out=[]
+        i=0
+        while i+5<=len(self.buf):
+            if self.buf[i]==0xA5 and self.buf[i+1]==0x5A and self.buf[i+2]==0x02:
+                L=self.buf[i+3]; total=L+5
+                if i+total>len(self.buf): break
+                fr=self.buf[i:i+total]
+                x=0
+                for v in fr[2:4+L]: x^=v
+                if x==fr[4+L] and L in (8,0x17):
+                    out.append(self._parse(fr)); i+=total; continue
+                i+=1
+            else: i+=1
+        del self.buf[:i]
+        return out
+    @staticmethod
+    def _parse(fr):
+        L=fr[3]
+        r={"len":L,"seq":fr[4],"event_id":fr[5],"event":LCD_EVENTS.get(fr[5],f"EV{fr[5]:02X}"),
+           "ms":struct.unpack_from("<I",fr,6)[0],"raw":bytes(fr)}
+        if L>=0x17:
+            r.update(state=fr[10],step=fr[11],post80=fr[12],post81=fr[13],
+                     gpio=list(fr[14:24]),tail=list(fr[24:27]))
+        else:
+            r.update(state=None,step=None,post80=fr[10],post81=fr[11],gpio=None,tail=None)
+        return r
+
+def sig_levels(gpio):
+    return {n:(gpio[idx]>>bit)&1 for n,idx,bit,al in LCD_SIGNALS}
+
+class LcdAnalyzer:
+    STAGES=LCD_STAGES
+    def __init__(self,lang="uk"): self.lang=lang; self.reset()
+    def reset(self):
+        self.stages={k:[None,"",None] for k in LCD_KEYS}
+        self.t=0.0; self.t_s0=None; self.last_post=None
+        self.state=None; self.step=None; self.events=[]; self.posts_seen=0
+    def tr(self,ru,uk,en=None): return L(self.lang,ru,uk,en)
+    def set(self,key,level,text="",t=None,force=False):
+        cur=self.stages[key]; rank={None:0,OK:1,WARN:2,ERR:3}
+        if cur[0]==level and cur[2] is not None:
+            if text: cur[1]=text
+            return
+        if force or cur[0] is None or rank[level]>rank.get(cur[0],0):
+            self.stages[key]=[level,text,t if t is not None else self.t]
+    def decode_post(self,lo,hi):
+        v=(hi<<8)|lo; i={"ru":0,"uk":1,"en":2}[self.lang]
+        if v in POST_ERR: return v,ERR,POST_ERR[v][i]
+        if v in POST:
+            lvl=WARN if v==0x02F9 else OK; return v,lvl,POST[v][i]
+        if lo in AGESA_TP and hi in (0x00,0x0C,0x14,0x1B,0x5D,0x0D,0x65,0xE0,0xA0,0xA1):
+            cat,name=AGESA_TP[lo]; return v,OK,AGESA_CAT[cat][i]+": "+name
+        mod=MODULES.get(hi)
+        if mod: return v,PLAIN,mod+self.tr(": код не расшифрован",": код не розшифровано",": code not decoded")
+        return v,PLAIN,self.tr("код не расшифрован","код не розшифровано","code not decoded")
+    def feed_frame(self,fr):
+        self.t=fr["ms"]/1000.0
+        out=[]
+        self.set("ec",OK,"",t=self.t) if self.stages["ec"][0] is None else None
+        if fr["state"] is not None:
+            self.state=fr["state"]; self.step=fr["step"]
+            g=sig_levels(fr["gpio"])
+            if fr["state"]==0x50: self.set("seq",OK,self.tr("идёт","йде","running"))
+            if g["S5_ON"]: self.set("s5",OK)
+            if fr["state"]==0x10 and self.t_s0 is None:
+                self.t_s0=self.t; self.set("s0",OK,"",t=self.t)
+                out.append((OK,self.tr("достигнут S0","досягнуто S0","reached S0")))
+            if g["PLTRST#"]: 
+                if self.stages["pltrst"][0] is None:
+                    out.append((OK,self.tr("PLTRST# снят — x86 пошёл","PLTRST# знято — x86 пішов","PLTRST# released — x86 running")))
+                self.set("pltrst",OK,"",t=self.t)
+        lo,hi=fr["post80"],fr["post81"]
+        if (lo or hi):
+            v,lvl,txt=self.decode_post(lo,hi)
+            self.last_post=(v,txt); self.posts_seen+=1
+            if self.t_s0 is not None and self.stages["apu"][0] is None:
+                self.set("apu",OK,self.tr("первый POST","перший POST","first POST"),t=self.t)
+            if lvl==ERR: self.events.append((ERR,f"0x{v:04X} {txt}"))
+            if hi in (0xE0,0xA5,0xA9,0xAA,0xAC,0xAD,0xAF) or (lo in AGESA_TP and hi in(0x00,0x0C,0x14,0x1B,0x5D,0x0D,0x65)):
+                self.set("mem",OK)
+            if v in (0x0280,0x0283): self.set("bios",OK)
+            if v in (0x0217,0x021D): self.set("logo",OK)
+            if v==0x02FB: self.set("bootldr",OK,self.tr("загрузчик","завантажувач","bootloader"))
+            if v==0x02A7: self.set("os",OK,"ACPI enable")
+            if v==0x02F9: self.set("bootldr",WARN,self.tr("SSD не виден","SSD не видно","SSD not detected"))
+            out.append((lvl,f"0x{v:04X} {txt}"))
+        lvl=ERR if any(e[0]==ERR for e in out) else (OK if out else PLAIN)
+        label=f"{fr['event']} st={fr['state']:02X} sp={fr['step']:02X}" if fr["state"] is not None else f"{fr['event']} POST={hi:02X}{lo:02X}"
+        return lvl," · ".join(x[1] for x in out if x[1]), label
+    def timing(self):
+        res={}
+        for key,ru,uk,en,exp,tol in LCD_STAGES:
+            lvl,_,t=self.stages[key]
+            dev=(t-exp) if (exp is not None and t is not None and lvl==OK) else None
+            res[key]=(exp,dev,bool(tol and dev is not None and abs(dev)>tol))
+        return res
+    def check_hang(self,elapsed,final=False):
+        lvl=WARN if final else ERR
+        tail=self.tr("лог обрывается","лог обривається","log ends") if final else self.tr("нет новых кадров","немає нових кадрів","no new frames")
+        if self.state==0x50 and self.t_s0 is None and (final or elapsed>LCD_PSP_TIMEOUT):
+            txt=self.tr(f"секвенсор встал на шаге {self.step:02X}",f"секвенсор зупинився на кроці {self.step:02X}",f"sequencer stuck at step {self.step:02X}")
+            self.set("s0",lvl,txt,force=True); return lvl,f"{tail}: {txt}"
+        if self.t_s0 is not None and self.stages["apu"][0] is None and (final or elapsed>LCD_PSP_TIMEOUT):
+            txt=self.tr("нет POST после S0: APU не стартует (PSP, память, SPI-флеш BIOS)",
+                        "немає POST після S0: APU не стартує (PSP, пам'ять, SPI-флеш BIOS)",
+                        "no POST after S0: APU does not start (PSP, memory, BIOS SPI)")
+            self.set("apu",lvl,txt,force=True); return lvl,f"{tail}: {txt}"
+        if self.stages["apu"][0]==OK and self.stages["os"][0] is None and (final or elapsed>30):
+            last=f"0x{self.last_post[0]:04X}" if self.last_post else "—"
+            txt=self.tr(f"BIOS встал на коде {last}",f"BIOS зупинився на коді {last}",f"BIOS stopped at {last}")
+            for k in ("mem","bios","logo","bootldr","os"):
+                if self.stages[k][0] is None: self.set(k,lvl,txt,force=True); break
+            return lvl,f"{tail}: {txt}"
+        return None
+    def verdict(self):
+        lv=[v[0] for v in self.stages.values()]
+        if any(v[2] for v in self.timing().values()): lv.append(WARN)
+        if ERR in lv: return ERR
+        if self.stages["os"][0]==OK: return WARN if WARN in lv else OK
+        return WARN if WARN in lv else INFO
+
+
 # ======================================================================== GUI
 COL = {OK: "#2ecc71", WARN: "#f1c40f", ERR: "#ff5252", INFO: "#8ab4f8", PLAIN: "#9aa3ad"}
 BG = "#0e1116"
@@ -783,15 +938,18 @@ class App:
     def __init__(self, root):
         self.root = root
         self.lang = "uk"
+        self.mode = "oled"            # oled (текст 115200) або lcd (двійкові кадри 19200)
         self.an = Analyzer(self.lang)
+        self.lcd_dec = None
         self.q = queue.Queue()
         self.ser = None
         self.reader = None
         self.running = False
         self.last_rx = None
-        self.raw = []
+        self.raw = []                 # OLED: рядки тексту; LCD: не використовується
+        self.raw_bytes = bytearray()  # LCD: сирі байти для повторного розбору
         self.hang_reported = None
-        root.title(f"{APP_NAME} — Steam Deck OLED — {APP_COPY}")
+        root.title(f"{APP_NAME} — Steam Deck OLED / LCD — {APP_COPY}")
         root.geometry("1480x800")
         try:  # іконка вікна — той самий icon.ico, що й у .exe
             ico = resource_path("icon.ico")
@@ -823,6 +981,9 @@ class App:
         self.lb_port = ttk.Label(top); self.lb_port.pack(side="left")
         self.cb_port = ttk.Combobox(top, width=28, state="readonly"); self.cb_port.pack(side="left", padx=4)
         self.bt_ref = ttk.Button(top, command=self.refresh_ports); self.bt_ref.pack(side="left")
+        self.cb_mode = ttk.Combobox(top, width=5, state="readonly", values=["OLED", "LCD"])
+        self.cb_mode.set("OLED"); self.cb_mode.pack(side="left", padx=(12, 0))
+        self.cb_mode.bind("<<ComboboxSelected>>", self.on_mode)
         self.lb_baud = ttk.Label(top); self.lb_baud.pack(side="left", padx=(12, 0))
         self.cb_baud = ttk.Combobox(top, width=8, values=["115200", "57600", "38400", "19200", "9600", "230400", "460800", "921600"])
         self.cb_baud.set("115200"); self.cb_baud.pack(side="left", padx=4)
@@ -892,8 +1053,18 @@ class App:
 
     def change_lang(self, _=None):
         self.lang = {"RU": "ru", "EN": "en"}.get(self.cb_lang.get(), "uk")
+        self.an.lang = self.lang
         self.apply_lang()
-        if self.raw and not self.running:  # перерозбір тексту новою мовою
+        if self.running:
+            return
+        if self.mode == "lcd" and self.raw_bytes:      # перерозбір кадрів новою мовою
+            blob = bytes(self.raw_bytes)
+            self.clear()
+            dec = LcdDecoder()
+            for fr in dec.feed(blob):
+                self.add_frame(fr, live=False)
+            self.finish_file()
+        elif self.raw:                                 # перерозбір тексту новою мовою
             lines = list(self.raw)
             self.clear(keep_raw=False)
             for ln in lines:
@@ -909,18 +1080,27 @@ class App:
         win = tk.Toplevel(self.root)
         win.title(self.t("wiring_title"))
         win.transient(self.root)
-        tk.Label(win, text=self.t("wiring_text"), justify="left", anchor="w", wraplength=780,
+        tk.Label(win, text=self.t("wiring_text"), justify="left", anchor="w", wraplength=820,
                  font=("Segoe UI", 10), padx=12, pady=10).pack(fill="x")
-        fr = ttk.Frame(win, padding=6)
-        fr.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         self._wire_imgs = []
-        if wi is not None:
-            img = tk.PhotoImage(data="".join(wi.OLED))
-            self._wire_imgs.append(img)
-            tk.Label(fr, image=img).pack()
-        tk.Label(fr, text=self.t("oled_note"), anchor="w", font=("Segoe UI", 10, "bold"), pady=6).pack(fill="x")
-        tk.Label(fr, text=self.t("lcd_note"), anchor="w", justify="left", wraplength=780,
+        nb = ttk.Notebook(win)
+        nb.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        # OLED
+        fo = ttk.Frame(nb, padding=6)
+        if wi is not None and getattr(wi, "OLED", None):
+            img = tk.PhotoImage(data="".join(wi.OLED)); self._wire_imgs.append(img)
+            tk.Label(fo, image=img).pack()
+        tk.Label(fo, text=self.t("oled_note"), anchor="w", font=("Segoe UI", 10, "bold"), pady=6).pack(fill="x")
+        nb.add(fo, text="OLED")
+        # LCD
+        fl = ttk.Frame(nb, padding=6)
+        if wi is not None and getattr(wi, "LCD", None):
+            img2 = tk.PhotoImage(data="".join(wi.LCD)); self._wire_imgs.append(img2)
+            tk.Label(fl, image=img2).pack()
+        tk.Label(fl, text=self.t("lcd_note"), anchor="w", justify="left", wraplength=820,
                  font=("Segoe UI", 9), fg="#8a5a00").pack(fill="x")
+        nb.add(fl, text="LCD")
+        nb.select(1 if self.mode == "lcd" else 0)
 
     # ------------------------------------------------------------ порт
     def refresh_ports(self):
@@ -931,6 +1111,23 @@ class App:
         self.cb_port["values"] = ports
         if ports and not self.cb_port.get():
             self.cb_port.set(ports[0])
+
+    def set_mode(self, mode):
+        """Перемкнути OLED (текст 115200) / LCD (двійкові кадри 19200)."""
+        if mode == self.mode:
+            return
+        if self.running:
+            self.stop()
+        self.mode = mode
+        self.an = LcdAnalyzer(self.lang) if mode == "lcd" else Analyzer(self.lang)
+        self.lcd_dec = LcdDecoder() if mode == "lcd" else None
+        self.cb_mode.set("LCD" if mode == "lcd" else "OLED")
+        self.cb_baud.set("19200" if mode == "lcd" else "115200")
+        self.root.title(f"{APP_NAME} — Steam Deck {'LCD' if mode=='lcd' else 'OLED'} — {APP_COPY}")
+        self.clear()
+
+    def on_mode(self, _=None):
+        self.set_mode("lcd" if self.cb_mode.get() == "LCD" else "oled")
 
     def toggle(self):
         if self.running:
@@ -978,6 +1175,10 @@ class App:
                 self.q.put(("__err__", str(e))); break
             if not chunk:
                 continue
+            if self.mode == "lcd":
+                for fr in self.lcd_dec.feed(chunk):
+                    self.q.put(("frame", fr))
+                continue
             buf += chunk
             while b"\n" in buf:
                 ln, buf = buf.split(b"\n", 1)
@@ -992,6 +1193,9 @@ class App:
                     if not re.match(r"\s*(bat:\d|charge_request)", val):
                         self.last_rx = time.time()
                     self.add_line(val, live=True)
+                elif kind == "frame":
+                    self.last_rx = time.time()
+                    self.add_frame(val, live=True)
                 else:
                     self.stop(); self.status.configure(text=val)
         except queue.Empty:
@@ -1027,6 +1231,22 @@ class App:
         self.txt.see("end")
         self.render_stages()
 
+    def add_frame(self, fr, live):
+        self.raw_bytes += fr["raw"]
+        lvl, dec, label = self.an.feed_frame(fr)
+        self.hang_reported = None
+        self.txt.configure(state="normal")
+        stamp = datetime.datetime.now().strftime("%H:%M:%S ") if live else ""
+        if stamp:
+            self.txt.insert("end", stamp, "ts")
+        self.txt.insert("end", f"[{fr['ms']/1000:8.3f}] {label}", lvl)
+        if dec:
+            self.txt.insert("end", "   ← " + dec, lvl + "_d")
+        self.txt.insert("end", "\n")
+        self.txt.configure(state="disabled")
+        self.txt.see("end")
+        self.render_stages()
+
     def write_note(self, lvl, text):
         self.txt.configure(state="normal")
         self.txt.insert("end", "▶ " + text + "\n", lvl)
@@ -1037,7 +1257,8 @@ class App:
     def render_stages(self):
         self.tree.delete(*self.tree.get_children())
         tm = self.an.timing()
-        for key, ru, uk, en, ref_abs, ref_rel, tol in STAGES:
+        for s in self.an.STAGES:
+            key, ru, uk, en = s[0], s[1], s[2], s[3]
             lvl, text, t = self.an.stages[key]
             exp, dev, bad = tm[key]
             name = {"ru": ru, "uk": uk, "en": en}[self.lang]
@@ -1057,7 +1278,7 @@ class App:
         self.verdict.configure(text=self.t(msg), bg=bg)
 
     def open_file(self):
-        fn = filedialog.askopenfilename(filetypes=[("Log", "*.txt *.log"), ("*", "*.*")])
+        fn = filedialog.askopenfilename(filetypes=[("Log / RAW", "*.txt *.log *.bin"), ("*", "*.*")])
         if fn:
             self.load_path(fn)
 
@@ -1066,6 +1287,16 @@ class App:
             self.stop()
         with open(fn, "rb") as f:
             blob = f.read()
+        if blob[:2] == b"\xa5\x5a":          # двійковий лог LCD
+            self.set_mode("lcd")
+            self.clear()
+            dec = LcdDecoder()
+            for fr in dec.feed(blob):
+                self.add_frame(fr, live=False)
+            self.finish_file()
+            self.status.configure(text=self.t("file_loaded").format(f=fn))
+            return
+        self.set_mode("oled")
         try:
             data = blob.decode("utf-8")
         except UnicodeDecodeError:
@@ -1083,6 +1314,15 @@ class App:
         self.render_stages()
 
     def save_file(self):
+        if self.mode == "lcd":
+            fn = filedialog.asksaveasfilename(defaultextension=".bin",
+                                              initialfile=datetime.datetime.now().strftime("deck_lcd_%Y%m%d_%H%M%S.bin"))
+            if not fn:
+                return
+            with open(fn, "wb") as f:
+                f.write(bytes(self.raw_bytes))
+            self.status.configure(text=self.t("saved").format(f=fn))
+            return
         fn = filedialog.asksaveasfilename(defaultextension=".txt",
                                           initialfile=datetime.datetime.now().strftime("deck_uart_%Y%m%d_%H%M%S.txt"))
         if not fn:
@@ -1093,8 +1333,11 @@ class App:
 
     def clear(self, keep_raw=False):
         self.an.reset()
+        if self.lcd_dec is not None:
+            self.lcd_dec = LcdDecoder()
         if not keep_raw:
             self.raw = []
+            self.raw_bytes = bytearray()
         self.txt.configure(state="normal"); self.txt.delete("1.0", "end"); self.txt.configure(state="disabled")
         self.render_stages()
 
