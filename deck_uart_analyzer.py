@@ -67,6 +67,7 @@ UI = {
         "signals_title": "Сигналы (уровни)", "col_exp": "Ожид.", "col_fact": "Факт", "col_note": "Что проверить",
         "wiring_text": "Точка «UART RX» на плате → вход RX адаптера USB-UART (EC передаёт, адаптер принимает).\nGND → GND адаптера. TX адаптера не подключать.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Сначала подключите и запустите запись, потом подавайте АКБ / зарядку.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не выводит. Лог получается только с диагностической прошивкой EC — двоичный поток на 19200 8N1. Точка TX на плате — «UART RX» (шарик M1 / GPE6), рядом с EC. GND → GND, адаптер 3,3 В, TX адаптера не подключать. Выберите режим LCD вверху. Обе ревизии платы — один EC, распиновка та же.",
+        "lcd_c1_note": "DAF7AAMBAC1 rev C1: отдельной точки/разъёма нет — TX (M1 / GPE6) выводится из-под мультиконтроллера (EC). Тонким проводом поднимитесь к шарику M1 под EC, GND — на любой земле рядом. EC и распиновка те же, что на rev F, отличается только доступ к точке.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
     "uk": {
@@ -93,6 +94,7 @@ UI = {
         "signals_title": "Сигнали (рівні)", "col_exp": "Очік.", "col_fact": "Факт", "col_note": "Що перевірити",
         "wiring_text": "Точка «UART RX» на платі → вхід RX адаптера USB-UART (EC передає, адаптер приймає).\nGND → GND адаптера. TX адаптера не підключати.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Спочатку підключіть і запустіть запис, потім подавайте АКБ / зарядку.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не виводить. Лог отримується лише з діагностичною прошивкою EC — двійковий потік на 19200 8N1. Точка TX на платі — «UART RX» (кулька M1 / GPE6), поруч з EC. GND → GND, адаптер 3,3 В, TX адаптера не підключати. Виберіть режим LCD вгорі. Обидві ревізії плати — один EC, розпіновка та сама.",
+        "lcd_c1_note": "DAF7AAMBAC1 rev C1: окремої точки/розʼєму немає — TX (M1 / GPE6) виводиться з-під мультиконтролера (EC). Тонким дротом підніміться до кульки M1 під EC, GND — на будь-якій землі поруч. EC і розпіновка ті самі, що на rev F, відрізняється лише доступ до точки.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
     "en": {
@@ -119,6 +121,7 @@ UI = {
         "signals_title": "Signals (levels)", "col_exp": "Exp.", "col_fact": "Act.", "col_note": "What to check",
         "wiring_text": "Board point \u201cUART RX\u201d → RX input of the USB-UART adapter (EC transmits, adapter receives).\nGND → adapter GND. Do not connect adapter TX.\n3.3 V adapter (not 5 V), 115200, 8N1. Connect and start capture first, then apply battery / charger.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): no UART by default. A log is only available with the diagnostic EC firmware — a binary stream at 19200 8N1. Board TX point is \"UART RX\" (ball M1 / GPE6) next to the EC. GND → GND, 3.3 V adapter, do not connect adapter TX. Select LCD mode at the top. Both board revisions share the same EC and pinout.",
+        "lcd_c1_note": "DAF7AAMBAC1 rev C1: no dedicated point/connector — TX (M1 / GPE6) is routed out from under the multicontroller (EC). Run a thin wire to ball M1 beneath the EC; GND to any nearby ground. Same EC and pinout as rev F — only the access to the point differs.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
 }
@@ -1257,14 +1260,22 @@ class App:
             tk.Label(fo, image=img).pack()
         tk.Label(fo, text=self.t("oled_note"), anchor="w", font=("Segoe UI", 10, "bold"), pady=6).pack(fill="x")
         nb.add(fo, text="OLED")
-        # LCD
+        # LCD rev F
         fl = ttk.Frame(nb, padding=6)
         if wi is not None and getattr(wi, "LCD", None):
             img2 = tk.PhotoImage(data="".join(wi.LCD)); self._wire_imgs.append(img2)
             tk.Label(fl, image=img2).pack()
         tk.Label(fl, text=self.t("lcd_note"), anchor="w", justify="left", wraplength=820,
                  font=("Segoe UI", 9), fg="#8a5a00").pack(fill="x")
-        nb.add(fl, text="LCD")
+        nb.add(fl, text="LCD (rev F)")
+        # LCD rev C1 (DAF7AAMBAC1)
+        if wi is not None and getattr(wi, "LCD_C1", None):
+            fc = ttk.Frame(nb, padding=6)
+            img3 = tk.PhotoImage(data="".join(wi.LCD_C1)); self._wire_imgs.append(img3)
+            tk.Label(fc, image=img3).pack()
+            tk.Label(fc, text=self.t("lcd_c1_note"), anchor="w", justify="left", wraplength=820,
+                     font=("Segoe UI", 9), fg="#8a5a00").pack(fill="x")
+            nb.add(fc, text="LCD (rev C1)")
         nb.select(1 if self.mode == "lcd" else 0)
 
     # ------------------------------------------------------------ порт
