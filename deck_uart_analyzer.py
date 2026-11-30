@@ -66,8 +66,8 @@ UI = {
         "firmware": "Прошивка LCD…",
         "signals_title": "Сигналы (уровни)", "col_exp": "Ожид.", "col_fact": "Факт", "col_note": "Что проверить",
         "wiring_text": "Точка «UART RX» на плате → вход RX адаптера USB-UART (EC передаёт, адаптер принимает).\nGND → GND адаптера. TX адаптера не подключать.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Сначала подключите и запустите запись, потом подавайте АКБ / зарядку.",
-        "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не выводит. Лог получается только с диагностической прошивкой EC — двоичный поток на 19200 8N1. Точка TX на плате — «UART RX» (шарик M1 / GPE6), рядом с EC. GND → GND, адаптер 3,3 В, TX адаптера не подключать. Выберите режим LCD вверху. Обе ревизии платы — один EC, распиновка та же.",
-        "lcd_c1_note": "DAF7AAMBAC1 rev C1: отдельной точки/разъёма нет — TX (M1 / GPE6) выводится из-под мультиконтроллера (EC). Тонким проводом поднимитесь к шарику M1 под EC, GND — на любой земле рядом. EC и распиновка те же, что на rev F, отличается только доступ к точке.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не выводит. Лог получается только с диагностической прошивкой EC — двоичный поток на 19200 8N1. Точка TX на плате — «UART RX» (шарик M1 / GPE6), рядом с EC. GND → GND, адаптер 3,3 В, TX адаптера не подключать. Выберите режим LCD вверху. Обе ревизии платы — один EC, распиновка та же. Перед снятием лога: сохраните родной дамп SPI → прошейте диагностический образ → снимите лог → верните родной дамп.",
+        "lcd_c1_note": "DAF7AAMBAC1 rev C1: отдельной точки/разъёма нет — TX (M1 / GPE6) выводится из-под мультиконтроллера (EC). Тонким проводом поднимитесь к шарику M1 под EC, GND — на любой земле рядом. EC и распиновка те же, что на rev F, отличается только доступ к точке. Перед снятием лога: сохраните родной дамп SPI → прошейте диагностический образ → снимите лог → верните родной дамп.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
     "uk": {
@@ -93,8 +93,8 @@ UI = {
         "firmware": "Прошивка LCD…",
         "signals_title": "Сигнали (рівні)", "col_exp": "Очік.", "col_fact": "Факт", "col_note": "Що перевірити",
         "wiring_text": "Точка «UART RX» на платі → вхід RX адаптера USB-UART (EC передає, адаптер приймає).\nGND → GND адаптера. TX адаптера не підключати.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Спочатку підключіть і запустіть запис, потім подавайте АКБ / зарядку.",
-        "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не виводить. Лог отримується лише з діагностичною прошивкою EC — двійковий потік на 19200 8N1. Точка TX на платі — «UART RX» (кулька M1 / GPE6), поруч з EC. GND → GND, адаптер 3,3 В, TX адаптера не підключати. Виберіть режим LCD вгорі. Обидві ревізії плати — один EC, розпіновка та сама.",
-        "lcd_c1_note": "DAF7AAMBAC1 rev C1: окремої точки/розʼєму немає — TX (M1 / GPE6) виводиться з-під мультиконтролера (EC). Тонким дротом підніміться до кульки M1 під EC, GND — на будь-якій землі поруч. EC і розпіновка ті самі, що на rev F, відрізняється лише доступ до точки.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не виводить. Лог отримується лише з діагностичною прошивкою EC — двійковий потік на 19200 8N1. Точка TX на платі — «UART RX» (кулька M1 / GPE6), поруч з EC. GND → GND, адаптер 3,3 В, TX адаптера не підключати. Виберіть режим LCD вгорі. Обидві ревізії плати — один EC, розпіновка та сама. Перед зняттям логу: збережіть рідний дамп SPI → прошийте діагностичний образ → зніміть лог → поверніть рідний дамп.",
+        "lcd_c1_note": "DAF7AAMBAC1 rev C1: окремої точки/розʼєму немає — TX (M1 / GPE6) виводиться з-під мультиконтролера (EC). Тонким дротом підніміться до кульки M1 під EC, GND — на будь-якій землі поруч. EC і розпіновка ті самі, що на rev F, відрізняється лише доступ до точки. Перед зняттям логу: збережіть рідний дамп SPI → прошийте діагностичний образ → зніміть лог → поверніть рідний дамп.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
     "en": {
@@ -120,8 +120,8 @@ UI = {
         "firmware": "LCD firmware…",
         "signals_title": "Signals (levels)", "col_exp": "Exp.", "col_fact": "Act.", "col_note": "What to check",
         "wiring_text": "Board point \u201cUART RX\u201d → RX input of the USB-UART adapter (EC transmits, adapter receives).\nGND → adapter GND. Do not connect adapter TX.\n3.3 V adapter (not 5 V), 115200, 8N1. Connect and start capture first, then apply battery / charger.",
-        "lcd_note": "Steam Deck LCD (EC ITE IT5570): no UART by default. A log is only available with the diagnostic EC firmware — a binary stream at 19200 8N1. Board TX point is \"UART RX\" (ball M1 / GPE6) next to the EC. GND → GND, 3.3 V adapter, do not connect adapter TX. Select LCD mode at the top. Both board revisions share the same EC and pinout.",
-        "lcd_c1_note": "DAF7AAMBAC1 rev C1: no dedicated point/connector — TX (M1 / GPE6) is routed out from under the multicontroller (EC). Run a thin wire to ball M1 beneath the EC; GND to any nearby ground. Same EC and pinout as rev F — only the access to the point differs.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): no UART by default. A log is only available with the diagnostic EC firmware — a binary stream at 19200 8N1. Board TX point is \"UART RX\" (ball M1 / GPE6) next to the EC. GND → GND, 3.3 V adapter, do not connect adapter TX. Select LCD mode at the top. Both board revisions share the same EC and pinout. Before capturing: save the stock SPI dump → flash the diagnostic image → capture → flash the stock dump back.",
+        "lcd_c1_note": "DAF7AAMBAC1 rev C1: no dedicated point/connector — TX (M1 / GPE6) is routed out from under the multicontroller (EC). Run a thin wire to ball M1 beneath the EC; GND to any nearby ground. Same EC and pinout as rev F — only the access to the point differs. Before capturing: save the stock SPI dump → flash the diagnostic image → capture → flash the stock dump back.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
 }
@@ -1140,18 +1140,6 @@ class App:
         self.verdict = tk.Label(self.root, anchor="w", padx=10, pady=6, font=("Segoe UI", 12, "bold"), fg="#111")
         self.verdict.pack(fill="x")
 
-        # панель рівнів сигналів (лише в режимі LCD)
-        self.sig_panel = tk.Frame(self.root, bg="#11161c")
-        self.sig_cells = {}
-        per = 8
-        for n, (key, label) in enumerate(LCD_SIG_DISPLAY):
-            cell = tk.Label(self.sig_panel, text=f"{label} —", font=("Consolas", 9),
-                            width=16, anchor="w", padx=6, pady=2, bg="#11161c", fg="#9aa3ad")
-            cell.grid(row=n // per, column=n % per, sticky="w", padx=1, pady=1)
-            self.sig_cells[key] = cell
-        if self.mode == "lcd":
-            self.sig_panel.pack(fill="x", padx=8, pady=(2, 0))
-
         pw = ttk.PanedWindow(self.root, orient="horizontal")
         pw.pack(fill="both", expand=True, padx=8, pady=(4, 0))
 
@@ -1179,7 +1167,6 @@ class App:
         self.tree.column("dev", width=60, anchor="e", stretch=False)
         for k, c in COL.items():
             self.tree.tag_configure(k, background={OK: "#d8f5e3", WARN: "#fff3c4", ERR: "#ffd9d9", INFO: "#e6eefc", PLAIN: "#f2f3f5"}[k])
-        self.tree.pack(fill="x")
 
         # таблиця рівнів сигналів: очікується / факт / що перевірити (лише LCD)
         self.sig_head = tk.Label(right, anchor="w", font=("Segoe UI", 10, "bold"), fg="#111")
@@ -1190,8 +1177,7 @@ class App:
         self.sigtree.column("note", width=270, stretch=True)
         for k, c in COL.items():
             self.sigtree.tag_configure(k, background={OK: "#d8f5e3", WARN: "#fff3c4", ERR: "#ffd9d9", INFO: "#eef2f7", PLAIN: "#f2f3f5"}[k])
-        if self.mode == "lcd":
-            self.sig_head.pack(fill="x", pady=(6, 0)); self.sigtree.pack(fill="both", expand=True)
+        self._layout_right()
         pw.add(right, weight=3)
 
         bottom = ttk.Frame(self.root)
@@ -1201,6 +1187,9 @@ class App:
         link = tk.Label(bottom, text=APP_COPY, fg="#0a5cff", cursor="hand2", padx=10, font=("Segoe UI", 9, "underline"))
         link.pack(side="right")
         link.bind("<Button-1>", lambda e: webbrowser.open(APP_SITE))
+        ttk.Label(bottom, text=f"v{APP_VER}", foreground="#7a828c",
+                  font=("Segoe UI", 9)).pack(side="right", padx=(0, 4))
+        self.root.title(f"{APP_NAME} v{APP_VER} — {APP_COPY}")
         self.apply_lang()
 
     def apply_lang(self):
@@ -1240,6 +1229,21 @@ class App:
             self.finish_file()
 
     # ------------------------------------------------------------ схема підключення
+    def _scroll_body(self, parent):
+        """Створює прокручуваний контейнер усередині вкладки й повертає внутрішній фрейм."""
+        cv = tk.Canvas(parent, highlightthickness=0)
+        sb = ttk.Scrollbar(parent, orient="vertical", command=cv.yview)
+        inner = ttk.Frame(cv)
+        inner.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
+        cv.create_window((0, 0), window=inner, anchor="nw")
+        cv.configure(yscrollcommand=sb.set)
+        cv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        cv.bind("<Enter>", lambda e: cv.bind_all("<MouseWheel>",
+                lambda ev: cv.yview_scroll(int(-ev.delta / 120), "units")))
+        cv.bind("<Leave>", lambda e: cv.unbind_all("<MouseWheel>"))
+        return inner
+
     def show_wiring(self):
         try:
             import wiring_images as wi
@@ -1247,35 +1251,29 @@ class App:
             wi = None
         win = tk.Toplevel(self.root)
         win.title(self.t("wiring_title"))
+        win.geometry("720x820")
         win.transient(self.root)
-        tk.Label(win, text=self.t("wiring_text"), justify="left", anchor="w", wraplength=820,
+        tk.Label(win, text=self.t("wiring_text"), justify="left", anchor="w", wraplength=690,
                  font=("Segoe UI", 10), padx=12, pady=10).pack(fill="x")
         self._wire_imgs = []
         nb = ttk.Notebook(win)
         nb.pack(fill="both", expand=True, padx=8, pady=(0, 8))
-        # OLED
-        fo = ttk.Frame(nb, padding=6)
-        if wi is not None and getattr(wi, "OLED", None):
-            img = tk.PhotoImage(data="".join(wi.OLED)); self._wire_imgs.append(img)
-            tk.Label(fo, image=img).pack()
-        tk.Label(fo, text=self.t("oled_note"), anchor="w", font=("Segoe UI", 10, "bold"), pady=6).pack(fill="x")
-        nb.add(fo, text="OLED")
-        # LCD rev F
-        fl = ttk.Frame(nb, padding=6)
-        if wi is not None and getattr(wi, "LCD", None):
-            img2 = tk.PhotoImage(data="".join(wi.LCD)); self._wire_imgs.append(img2)
-            tk.Label(fl, image=img2).pack()
-        tk.Label(fl, text=self.t("lcd_note"), anchor="w", justify="left", wraplength=820,
-                 font=("Segoe UI", 9), fg="#8a5a00").pack(fill="x")
-        nb.add(fl, text="LCD (rev F)")
-        # LCD rev C1 (DAF7AAMBAC1)
+
+        def add_tab(title, attr, note_key, note_color, note_bold=False):
+            frame = ttk.Frame(nb)
+            body = self._scroll_body(frame)
+            if wi is not None and getattr(wi, attr, None):
+                img = tk.PhotoImage(data="".join(getattr(wi, attr))); self._wire_imgs.append(img)
+                tk.Label(body, image=img).pack(padx=6, pady=6)
+            font = ("Segoe UI", 10, "bold") if note_bold else ("Segoe UI", 9)
+            tk.Label(body, text=self.t(note_key), anchor="w", justify="left", wraplength=660,
+                     font=font, fg=note_color, padx=6, pady=6).pack(fill="x")
+            nb.add(frame, text=title)
+
+        add_tab("OLED", "OLED", "oled_note", "#111", note_bold=True)
+        add_tab("LCD (rev F)", "LCD", "lcd_note", "#8a5a00")
         if wi is not None and getattr(wi, "LCD_C1", None):
-            fc = ttk.Frame(nb, padding=6)
-            img3 = tk.PhotoImage(data="".join(wi.LCD_C1)); self._wire_imgs.append(img3)
-            tk.Label(fc, image=img3).pack()
-            tk.Label(fc, text=self.t("lcd_c1_note"), anchor="w", justify="left", wraplength=820,
-                     font=("Segoe UI", 9), fg="#8a5a00").pack(fill="x")
-            nb.add(fc, text="LCD (rev C1)")
+            add_tab("LCD (rev C1)", "LCD_C1", "lcd_c1_note", "#8a5a00")
         nb.select(1 if self.mode == "lcd" else 0)
 
     # ------------------------------------------------------------ порт
@@ -1299,16 +1297,23 @@ class App:
         self.lcd_dec = LcdDecoder() if mode == "lcd" else None
         self.cb_mode.set("LCD" if mode == "lcd" else "OLED")
         self.cb_baud.set("19200" if mode == "lcd" else "115200")
-        self.root.title(f"{APP_NAME} — Steam Deck {'LCD' if mode=='lcd' else 'OLED'} — {APP_COPY}")
+        self.root.title(f"{APP_NAME} v{APP_VER} — Steam Deck {'LCD' if mode=='lcd' else 'OLED'} — {APP_COPY}")
         if mode == "lcd":
-            self.sig_panel.pack(fill="x", padx=8, pady=(2, 0), after=self.verdict)
             self.bt_fw.pack(side="left", padx=(4, 0), after=self.bt_wire)
-            self.sig_head.pack(fill="x", pady=(6, 0)); self.sigtree.pack(fill="both", expand=True)
         else:
-            self.sig_panel.pack_forget()
             self.bt_fw.pack_forget()
-            self.sig_head.pack_forget(); self.sigtree.pack_forget()
+        self._layout_right()
         self.clear()
+
+    def _layout_right(self):
+        """OLED — таблиця етапів на всю висоту; LCD — 11 етапів + таблиця сигналів знизу."""
+        self.tree.pack_forget(); self.sig_head.pack_forget(); self.sigtree.pack_forget()
+        if self.mode == "lcd":
+            self.tree.pack(fill="x")
+            self.sig_head.pack(fill="x", pady=(6, 0))
+            self.sigtree.pack(fill="both", expand=True)
+        else:
+            self.tree.pack(fill="both", expand=True)
 
     def on_mode(self, _=None):
         self.set_mode("lcd" if self.cb_mode.get() == "LCD" else "oled")
@@ -1467,7 +1472,6 @@ class App:
         msg = {OK: "verdict_ok", WARN: "verdict_warn", ERR: "verdict_err", INFO: "verdict_run"}[v]
         bg = {OK: "#d8f5e3", WARN: "#fff3c4", ERR: "#ffd9d9", INFO: "#e6eefc"}[v]
         self.verdict.configure(text=self.t(msg), bg=bg)
-        self.update_levels()
         self.update_sigtree()
 
     @staticmethod
@@ -1496,17 +1500,6 @@ class App:
             self.sigtree.insert("", "end", text=label,
                                 values=(str(exp), fact, shown), tags=(st,))
 
-    def update_levels(self):
-        levels = getattr(self.an, "levels", None)
-        for key, label in LCD_SIG_DISPLAY:
-            cell = self.sig_cells[key]
-            if not levels:
-                cell.configure(text=f"{label} —", fg="#9aa3ad", bg="#11161c")
-                continue
-            v = levels.get(key, 0)
-            cell.configure(text=f"{label} {v}",
-                           fg="#0e1116" if v else "#8b949e",
-                           bg="#2ecc71" if v else "#1b2129")
 
     def open_file(self):
         fn = filedialog.askopenfilename(filetypes=[("Log / RAW", "*.txt *.log *.bin"), ("*", "*.*")])
