@@ -6,7 +6,7 @@
 
 [![Platform](https://img.shields.io/badge/platform-Windows-0a5cff)](#download)
 [![Python](https://img.shields.io/badge/python-3.8%2B-3776ab)](#run-from-source)
-[![Device](https://img.shields.io/badge/Steam%20Deck-OLED-1a9fff)](#limitations)
+[![Device](https://img.shields.io/badge/Steam%20Deck-OLED%20%2B%20LCD-1a9fff)](#limitations)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 [Українська](README.md) · **English** · [Русский](README.ru.md)
@@ -26,6 +26,7 @@ A tool for repair technicians. Hook a USB-UART adapter to the EC of a Steam Deck
 - POST code decoding: Insyde H2O (`0x02XX`) and AMD AGESA (`0xE0XX` ABL / memory, `0xA5XX` PSP, `0xA9XX` NBIO, `0xAFXX` FCH).
 - 20 start-up stages with time, expected time (from G3 → S5) and deviation Δ.
 - Hang detection: sequencer stalled, board stuck in S5/S3, no PLTRST after S0, BIOS stuck on one code, memory training error, EC reboot.
+- **LCD mode** (EC ITE IT5570) with diagnostic firmware: binary-stream parsing, a signal table with deviations, and firmware download straight from the app (see below).
 - "UART pinout" window with photos of the connection points.
 - Log saving; interface in Ukrainian, Russian and English.
 
@@ -51,6 +52,16 @@ A tool for repair technicians. Hook a USB-UART adapter to the EC of a Steam Deck
 Use a **3.3 V** adapter (not 5 V), **115200, 8N1**. Connect UART and start capturing first, then apply battery or charger.
 
 ![UART pinout window](docs/uart_pinout_window.png)
+
+## LCD mode (IT5570)
+
+Steam Deck LCD prints nothing over UART by default, so it needs a **diagnostic EC firmware** that emits a binary stream at 19200 8N1. Switch to **LCD** mode at the top — the file format is also auto-detected (`.bin` with the `A5 5A` magic).
+
+- **"Signals (levels)" table** on the right: for each of the 15 power lines — expected level, actual level, and what to check on a deviation. If a signal never reaches its expected level during the whole boot (e.g. `VR_ON`, `ALL_SYS_PWRGD`, `PLTRST#`), the row turns red and shows which rail to look at. The tail after a button-press shutdown and reset pulses do not count as deviations.
+- **"LCD firmware…" button** opens the [`firmware/`](firmware/README.md) folder — both images (`default` for normal diagnosis, `full` for boards that never reach S0) can be downloaded straight from the app.
+- POST codes are shared with OLED (same Van Gogh APU). Both board revisions use the same EC and the same pinout; the TX point is ball **M1 / GPE6**.
+
+![LCD mode: signal table with levels and deviations](docs/screenshot_lcd_signals.png)
 
 ## Download
 
@@ -112,7 +123,7 @@ All logs come from a working DA0F7GMBAE0 rev E board, EC G01090. `python tests/c
 ## Limitations
 
 - **Steam Deck OLED** (EC ITE IT81302) — text log at 115200, OLED mode.
-- **Steam Deck LCD** (EC ITE IT5570) — LCD mode. The stock EC prints nothing over UART, so it needs a diagnostic EC firmware that emits a binary stream at 19200 8N1. The program parses the frames and shows the power sequence, power rails and POST codes just like for OLED. Switch to LCD mode at the top. Firmware and the flashing workflow are in [`firmware/`](firmware/README.md).
+- **Steam Deck LCD** (EC ITE IT5570) — LCD mode, needs a diagnostic EC firmware (binary stream 19200 8N1). See the [LCD mode](#lcd-mode-it5570) section. The signal-level reference is derived from a known-good board's log; the `R_SYSPWROK` and `SLP_S4#` bits are marked "bit unverified" for now (they don't assert on a good board — being verified against `monitor.html`).
 - Signals named in `P_Seq` hints are **assumptions** based on a Chromebook IT8320 reference and are marked "assumed". Exact mapping needs a scope.
 - AMD codes come from AGESA tables of server boards (Gigabyte MJ11-EC0, MZ01-CEx). Some numbers may differ on the Van Gogh APU.
 - Codes found in no table are shown grey without decoding.
