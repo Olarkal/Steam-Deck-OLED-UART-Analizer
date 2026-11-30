@@ -22,6 +22,7 @@ import datetime
 import webbrowser
 import os
 import struct
+import textwrap
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -1017,9 +1018,9 @@ class LcdAnalyzer:
             txt=self.tr(f"секвенсор встал на шаге {self.step:02X}",f"секвенсор зупинився на кроці {self.step:02X}",f"sequencer stuck at step {self.step:02X}")
             self.set("s0",lvl,txt,force=True); return lvl,f"{tail}: {txt}"
         if self.t_s0 is not None and self.stages["apu"][0] is None and (final or elapsed>LCD_PSP_TIMEOUT):
-            txt=self.tr("нет POST после S0: APU не стартует (PSP, память, SPI-флеш BIOS)",
-                        "немає POST після S0: APU не стартує (PSP, пам'ять, SPI-флеш BIOS)",
-                        "no POST after S0: APU does not start (PSP, memory, BIOS SPI)")
+            txt=self.tr("APU не стартует: PSP / память / SPI-BIOS",
+                        "APU не стартує: PSP / пам'ять / SPI-BIOS",
+                        "APU not starting: PSP / memory / SPI-BIOS")
             self.set("apu",lvl,txt,force=True); return lvl,f"{tail}: {txt}"
         if self.stages["apu"][0]==OK and self.stages["os"][0] is None and (final or elapsed>30):
             last=f"0x{self.last_post[0]:04X}" if self.last_post else "—"
@@ -1106,6 +1107,7 @@ class App:
             pass
         st.configure("Treeview", rowheight=24, font=("Segoe UI", 10))
         st.configure("Treeview.Heading", font=("Segoe UI", 10, "bold"))
+        st.configure("Stage.Treeview", rowheight=24, font=("Segoe UI", 10))  # висота рядка підлаштовується під перенос
 
         top = ttk.Frame(self.root, padding=(8, 6))
         top.pack(fill="x")
@@ -1166,12 +1168,12 @@ class App:
         pw.add(left, weight=3)
 
         right = ttk.Frame(pw)
-        self.tree = ttk.Treeview(right, columns=("st", "t", "ref", "dev"), show="tree headings", height=11)
-        self.tree.column("#0", width=215, stretch=True)
-        self.tree.column("st", width=215, stretch=True)
-        self.tree.column("t", width=80, anchor="e", stretch=False)
-        self.tree.column("ref", width=95, anchor="e", stretch=False)
-        self.tree.column("dev", width=70, anchor="e", stretch=False)
+        self.tree = ttk.Treeview(right, columns=("st", "t", "ref", "dev"), show="tree headings", height=11, style="Stage.Treeview")
+        self.tree.column("#0", width=205, stretch=False)
+        self.tree.column("st", width=250, stretch=True)
+        self.tree.column("t", width=70, anchor="e", stretch=False)
+        self.tree.column("ref", width=85, anchor="e", stretch=False)
+        self.tree.column("dev", width=60, anchor="e", stretch=False)
         for k, c in COL.items():
             self.tree.tag_configure(k, background={OK: "#d8f5e3", WARN: "#fff3c4", ERR: "#ffd9d9", INFO: "#e6eefc", PLAIN: "#f2f3f5"}[k])
         self.tree.pack(fill="x")
@@ -1187,7 +1189,7 @@ class App:
             self.sigtree.tag_configure(k, background={OK: "#d8f5e3", WARN: "#fff3c4", ERR: "#ffd9d9", INFO: "#eef2f7", PLAIN: "#f2f3f5"}[k])
         if self.mode == "lcd":
             self.sig_head.pack(fill="x", pady=(6, 0)); self.sigtree.pack(fill="both", expand=True)
-        pw.add(right, weight=2)
+        pw.add(right, weight=3)
 
         bottom = ttk.Frame(self.root)
         bottom.pack(fill="x")
@@ -1431,6 +1433,7 @@ class App:
     def render_stages(self):
         self.tree.delete(*self.tree.get_children())
         tm = self.an.timing()
+        maxlines = 1
         for s in self.an.STAGES:
             key, ru, uk, en = s[0], s[1], s[2], s[3]
             lvl, text, t = self.an.stages[key]
@@ -1441,17 +1444,30 @@ class App:
             if bad:
                 tag = WARN
                 st = f"{st} · {self.t('slow')} {dev:+.2f} {self.t('sec')}"
+            st, n = self._wrap_cell(st, 40)       # довгий «Стан» переноситься на наступний рядок
+            maxlines = max(maxlines, n)
             self.tree.insert("", "end", text=name, values=(
                 st,
                 f"{t:.3f}" if (t is not None and lvl) else "",
                 f"{exp:.2f}" if exp is not None else "",
                 f"{dev:+.3f}" if dev is not None else ""), tags=(tag,))
+        ttk.Style().configure("Stage.Treeview", rowheight=24 if maxlines == 1 else 18 * maxlines + 8)
         v = self.an.verdict()
         msg = {OK: "verdict_ok", WARN: "verdict_warn", ERR: "verdict_err", INFO: "verdict_run"}[v]
         bg = {OK: "#d8f5e3", WARN: "#fff3c4", ERR: "#ffd9d9", INFO: "#e6eefc"}[v]
         self.verdict.configure(text=self.t(msg), bg=bg)
         self.update_levels()
         self.update_sigtree()
+
+    @staticmethod
+    def _wrap_cell(s, width):
+        """Переносить довгий текст на кілька рядків (через \\n). Повертає (текст, к-сть рядків)."""
+        if not s:
+            return s, 1
+        lines = []
+        for part in s.split("\n"):
+            lines += textwrap.wrap(part, width=width) or [""]
+        return "\n".join(lines), len(lines)
 
     def update_sigtree(self):
         if self.mode != "lcd" or not hasattr(self.an, "signal_rows"):
