@@ -33,8 +33,9 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.6.0"
+APP_VER = "1.6.2"
 APP_SITE = "https://repair-fix.in.ua"
+FW_URL = "https://github.com/Olarkal/Steam-Deck-UART-Analizer/tree/main/firmware"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
 
 OK, WARN, ERR, INFO, PLAIN = "ok", "warn", "err", "info", "plain"
@@ -61,6 +62,8 @@ UI = {
         "verdict_run": "Идёт запуск…",
         "hint": "Подсказка:",
         "wiring": "Распиновка UART", "wiring_title": "Распиновка UART Steam Deck",
+        "firmware": "Прошивка LCD…",
+        "signals_title": "Сигналы (уровни)", "col_exp": "Ожид.", "col_fact": "Факт", "col_note": "Что проверить",
         "wiring_text": "Точка «UART RX» на плате → вход RX адаптера USB-UART (EC передаёт, адаптер принимает).\nGND → GND адаптера. TX адаптера не подключать.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Сначала подключите и запустите запись, потом подавайте АКБ / зарядку.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не выводит. Лог получается только с диагностической прошивкой EC — двоичный поток на 19200 8N1. Точка TX на плате — «UART RX» (шарик M1 / GPE6), рядом с EC. GND → GND, адаптер 3,3 В, TX адаптера не подключать. Выберите режим LCD вверху. Обе ревизии платы — один EC, распиновка та же.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
@@ -85,6 +88,8 @@ UI = {
         "verdict_run": "Триває запуск…",
         "hint": "Підказка:",
         "wiring": "Розпіновка UART", "wiring_title": "Розпіновка UART Steam Deck",
+        "firmware": "Прошивка LCD…",
+        "signals_title": "Сигнали (рівні)", "col_exp": "Очік.", "col_fact": "Факт", "col_note": "Що перевірити",
         "wiring_text": "Точка «UART RX» на платі → вхід RX адаптера USB-UART (EC передає, адаптер приймає).\nGND → GND адаптера. TX адаптера не підключати.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Спочатку підключіть і запустіть запис, потім подавайте АКБ / зарядку.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не виводить. Лог отримується лише з діагностичною прошивкою EC — двійковий потік на 19200 8N1. Точка TX на платі — «UART RX» (кулька M1 / GPE6), поруч з EC. GND → GND, адаптер 3,3 В, TX адаптера не підключати. Виберіть режим LCD вгорі. Обидві ревізії плати — один EC, розпіновка та сама.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
@@ -109,6 +114,8 @@ UI = {
         "verdict_run": "Booting…",
         "hint": "Hint:",
         "wiring": "UART pinout", "wiring_title": "Steam Deck UART pinout",
+        "firmware": "LCD firmware…",
+        "signals_title": "Signals (levels)", "col_exp": "Exp.", "col_fact": "Act.", "col_note": "What to check",
         "wiring_text": "Board point \u201cUART RX\u201d → RX input of the USB-UART adapter (EC transmits, adapter receives).\nGND → adapter GND. Do not connect adapter TX.\n3.3 V adapter (not 5 V), 115200, 8N1. Connect and start capture first, then apply battery / charger.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): no UART by default. A log is only available with the diagnostic EC firmware — a binary stream at 19200 8N1. Board TX point is \"UART RX\" (ball M1 / GPE6) next to the EC. GND → GND, 3.3 V adapter, do not connect adapter TX. Select LCD mode at the top. Both board revisions share the same EC and pinout.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
@@ -803,27 +810,108 @@ LCD_STAGES=[
 LCD_KEYS=[s[0] for s in LCD_STAGES]
 LCD_PSP_TIMEOUT=45.0   # нет POST после S0 — норма до ~45 с
 
+# Еталонні рівні робочої плати під час запуску (виведено з робочого лога).
+# Семантика «Факт»: чи сигнал ХОЧ РАЗ досяг очікуваного рівня за весь запуск
+# (хвіст після вимкнення кнопкою та імпульси скидання ігноруються).
+# expected: 1 або 0.  suspect=True — бітова позиція в трасі ще не підтверджена
+# (на завідомо робочій платі рівень не досягається → мапу біта треба звірити з monitor.html).
+LCD_EXPECT = {
+ "ACIN#":        (0, False),
+ "VDDQ_PWRGD":   (1, False),
+ "NBSWON#":      (1, False),
+ "SUS_ON":       (1, False),
+ "SLP_S3#":      (1, False),
+ "RUN_ON":       (1, False),
+ "S5_ON":        (1, False),
+ "R_SYSPWROK":   (1, True),   # на робочій платі не піднявся — звірити біт
+ "VR_ON":        (1, False),
+ "EC_RTC_RST":   (1, False),
+ "ALL_SYS_PWRGD":(1, False),
+ "SLP_S4#":      (1, True),   # на робочій платі не піднявся — звірити біт
+ "R_RSMRST#_EC": (1, False),
+ "PLTRST#":      (1, False),
+ "R_PCH_PWROK":  (1, False),
+}
+# Що перевіряти, коли сигнал не вийшов на очікуваний рівень  (ru, uk, en)
+LCD_SIG_CHECK = {
+ "ACIN#":        ("Нет AC: зарядка, USB-C порт, CHG-контроллер (bq2571x), линия ACOK",
+                  "Нема AC: зарядка, USB-C порт, CHG-контролер (bq2571x), лінія ACOK",
+                  "No AC: charger, USB-C port, charge IC (bq2571x), ACOK line"),
+ "VDDQ_PWRGD":   ("Нет PG VDDQ памяти: регулятор VDDQ, цепь питания DRAM",
+                  "Нема PG VDDQ пам'яті: регулятор VDDQ, живлення DRAM",
+                  "DRAM VDDQ not good: VDDQ regulator, memory power"),
+ "NBSWON#":      ("Кнопка питания залипла/замкнута: линия NBSWON#, сама кнопка",
+                  "Кнопка живлення залипла/замкнута: лінія NBSWON#, сама кнопка",
+                  "Power button stuck/shorted: NBSWON# line, button"),
+ "SUS_ON":       ("Не включилась SUS-шина: enable SUS, PMIC",
+                  "Не ввімкнулась SUS-шина: enable SUS, PMIC",
+                  "SUS rail not enabled: SUS enable, PMIC"),
+ "SLP_S3#":      ("Завис в S3: APU/FCH не выходит из сна, линия SLP_S3#",
+                  "Завис у S3: APU/FCH не виходить зі сну, лінія SLP_S3#",
+                  "Stuck in S3: APU/FCH not leaving sleep, SLP_S3# line"),
+ "RUN_ON":       ("Нет основной RUN-шины: регулятор RUN, enable от EC",
+                  "Нема основної RUN-шини: регулятор RUN, enable від EC",
+                  "Main RUN rail off: RUN regulator, EC enable"),
+ "S5_ON":        ("Нет дежурной S5-шины: 3V3_S5 / 5V_S5",
+                  "Нема чергової S5-шини: 3V3_S5 / 5V_S5",
+                  "Standby S5 rail off: 3V3_S5 / 5V_S5"),
+ "R_SYSPWROK":   ("SYSPWROK не поднялся: цепь PWROK к APU (сверить бит в трассе)",
+                  "SYSPWROK не піднявся: ланцюг PWROK до APU (звірити біт у трасі)",
+                  "SYSPWROK not asserted: PWROK chain to APU (verify trace bit)"),
+ "VR_ON":        ("Не включился VR ядра APU: enable SoC VRM, VR-контроллер",
+                  "Не ввімкнувся VR ядра APU: enable SoC VRM, VR-контролер",
+                  "APU core VR not enabled: SoC VRM enable, VR controller"),
+ "EC_RTC_RST":   ("RTC в сбросе: RTC-питание, батарейка/суперкап, кварц RTC",
+                  "RTC у скиданні: RTC-живлення, батарейка/суперкап, кварц RTC",
+                  "RTC held in reset: RTC rail, coin/supercap, RTC crystal"),
+ "ALL_SYS_PWRGD":("Один из PG системы не ОК: пройти всю цепочку power-good по рейлам",
+                  "Один із PG системи не ОК: пройти весь ланцюг power-good по рейлах",
+                  "A system PG failed: walk the whole power-good rail chain"),
+ "SLP_S4#":      ("Завис в S4: линия SLP_S4# (сверить бит в трассе)",
+                  "Завис у S4: лінія SLP_S4# (звірити біт у трасі)",
+                  "Stuck in S4: SLP_S4# line (verify trace bit)"),
+ "R_RSMRST#_EC": ("Resume-reset удерживается: цепь RSMRST#, EC",
+                  "Resume-reset утримується: ланцюг RSMRST#, EC",
+                  "Resume reset held: RSMRST# path, EC"),
+ "PLTRST#":      ("APU не снял PLTRST#: питание/тактирование APU, реболл/замена APU",
+                  "APU не зняв PLTRST#: живлення/тактування APU, реболл/заміна APU",
+                  "APU not releasing PLTRST#: APU power/clock, reball/replace APU"),
+ "R_PCH_PWROK":  ("FCH power-ok не выставлен: рейлы FCH",
+                  "FCH power-ok не виставлений: рейли FCH",
+                  "FCH power-ok not asserted: FCH rails"),
+}
+
 class LcdDecoder:
-    """Инкрементальный разбор кадров A5 5A 02. len-байт задаёт размер."""
+    """Інкрементальний розбір кадрів LCD. Магія A5 5A, далі версія:
+    v2 (0x02) — len-байт задає розмір (8 або 23) + мітка часу EC;
+    v1 (0x01) — фіксовані 19 байт, без часу. Сміття на початку пропускається."""
     def __init__(self): self.buf=bytearray()
     def feed(self,data):
         self.buf.extend(data); out=[]
         i=0
         while i+5<=len(self.buf):
-            if self.buf[i]==0xA5 and self.buf[i+1]==0x5A and self.buf[i+2]==0x02:
-                L=self.buf[i+3]; total=L+5
-                if i+total>len(self.buf): break
-                fr=self.buf[i:i+total]
-                x=0
-                for v in fr[2:4+L]: x^=v
-                if x==fr[4+L] and L in (8,0x17):
-                    out.append(self._parse(fr)); i+=total; continue
+            b=self.buf
+            if b[i]==0xA5 and b[i+1]==0x5A and b[i+2]==0x02:
+                L=b[i+3]; total=L+5
+                if i+total>len(b): break
+                if L in (8,0x17):
+                    fr=b[i:i+total]; x=0
+                    for v in fr[2:4+L]: x^=v
+                    if x==fr[4+L]:
+                        out.append(self._parse2(fr)); i+=total; continue
+                i+=1
+            elif b[i]==0xA5 and b[i+1]==0x5A and b[i+2]==0x01:
+                if i+19>len(b): break
+                fr=b[i:i+19]; x=0
+                for v in fr[2:18]: x^=v
+                if x==fr[18]:
+                    out.append(self._parse1(fr)); i+=19; continue
                 i+=1
             else: i+=1
         del self.buf[:i]
         return out
     @staticmethod
-    def _parse(fr):
+    def _parse2(fr):
         L=fr[3]
         r={"len":L,"seq":fr[4],"event_id":fr[5],"event":LCD_EVENTS.get(fr[5],f"EV{fr[5]:02X}"),
            "ms":struct.unpack_from("<I",fr,6)[0],"raw":bytes(fr)}
@@ -833,9 +921,23 @@ class LcdDecoder:
         else:
             r.update(state=None,step=None,post80=fr[10],post81=fr[11],gpio=None,tail=None)
         return r
+    @staticmethod
+    def _parse1(fr):   # v1: magic(3) event state step p80 p81 gpio[10] xor — без часу
+        return {"len":16,"seq":0,"event_id":fr[3],"event":LCD_EVENTS.get(fr[3],f"EV{fr[3]:02X}"),
+                "ms":0,"state":fr[4],"step":fr[5],"post80":fr[6],"post81":fr[7],
+                "gpio":list(fr[8:18]),"tail":None,"raw":bytes(fr)}
 
 def sig_levels(gpio):
     return {n:(gpio[idx]>>bit)&1 for n,idx,bit,al in LCD_SIGNALS}
+
+# Порядок і підписи для панелі рівнів (як у моніторі). † — дзеркало GPIO I/J,
+# може бути недостовірним у режимі альт-функції.
+LCD_SIG_DISPLAY = [
+    ("ACIN#", "ACIN#"), ("VR_ON", "VR_ON †"), ("NBSWON#", "NBSWON#"), ("SUS_ON", "SUS_ON"),
+    ("S5_ON", "S5_ON"), ("SLP_S4#", "SLP_S4# †"), ("SLP_S3#", "SLP_S3#"), ("RUN_ON", "RUN_ON"),
+    ("VDDQ_PWRGD", "VDDQ_PWRGD"), ("ALL_SYS_PWRGD", "ALL_SYS_PWRGD †"), ("R_PCH_PWROK", "PCH_PWROK"),
+    ("R_RSMRST#_EC", "RSMRST#"), ("PLTRST#", "PLTRST#"), ("R_SYSPWROK", "SYSPWROK †"), ("EC_RTC_RST", "RTC_RST †"),
+]
 
 class LcdAnalyzer:
     STAGES=LCD_STAGES
@@ -844,6 +946,9 @@ class LcdAnalyzer:
         self.stages={k:[None,"",None] for k in LCD_KEYS}
         self.t=0.0; self.t_s0=None; self.last_post=None
         self.state=None; self.step=None; self.events=[]; self.posts_seen=0
+        self.levels=None
+        # для кожного сигналу: чи досяг він очікуваного рівня хоч раз за запуск
+        self.sig_reached={n:False for n,_ in LCD_EXPECT.items()}
     def tr(self,ru,uk,en=None): return L(self.lang,ru,uk,en)
     def set(self,key,level,text="",t=None,force=False):
         cur=self.stages[key]; rank={None:0,OK:1,WARN:2,ERR:3}
@@ -868,7 +973,9 @@ class LcdAnalyzer:
         self.set("ec",OK,"",t=self.t) if self.stages["ec"][0] is None else None
         if fr["state"] is not None:
             self.state=fr["state"]; self.step=fr["step"]
-            g=sig_levels(fr["gpio"])
+            g=sig_levels(fr["gpio"]); self.levels=g
+            for n,(exp,_sus) in LCD_EXPECT.items():
+                if g.get(n)==exp: self.sig_reached[n]=True
             if fr["state"]==0x50: self.set("seq",OK,self.tr("идёт","йде","running"))
             if g["S5_ON"]: self.set("s5",OK)
             if fr["state"]==0x10 and self.t_s0 is None:
@@ -924,9 +1031,33 @@ class LcdAnalyzer:
     def verdict(self):
         lv=[v[0] for v in self.stages.values()]
         if any(v[2] for v in self.timing().values()): lv.append(WARN)
+        if self.signal_devs(): lv.append(ERR)
         if ERR in lv: return ERR
         if self.stages["os"][0]==OK: return WARN if WARN in lv else OK
         return WARN if WARN in lv else INFO
+
+    def signal_rows(self):
+        """Повертає (label, exp, fact_level, status, note) для кожного сигналу.
+        status: OK | ERR | INFO(suspect/немає даних).  fact: 0/1/None."""
+        i={"ru":0,"uk":1,"en":2}[self.lang]
+        rows=[]; have=self.levels is not None
+        for key,label in LCD_SIG_DISPLAY:
+            exp,suspect=LCD_EXPECT[key]
+            cur=self.levels.get(key) if have else None
+            reached=self.sig_reached.get(key,False)
+            if suspect:
+                st=INFO; note=self.tr("біт не підтверджено","біт не підтверджено","bit unverified")
+            elif not have:
+                st=INFO; note=""
+            elif reached:
+                st=OK; note=""
+            else:
+                st=ERR; note=LCD_SIG_CHECK[key][i]
+            rows.append((label,exp,cur,st,note))
+        return rows
+
+    def signal_devs(self):
+        return [r for r in self.signal_rows() if r[3]==ERR]
 
 
 # ======================================================================== GUI
@@ -989,6 +1120,9 @@ class App:
         self.cb_baud.set("115200"); self.cb_baud.pack(side="left", padx=4)
         self.bt_conn = ttk.Button(top, command=self.toggle); self.bt_conn.pack(side="left", padx=(8, 0))
         self.bt_wire = ttk.Button(top, command=self.show_wiring); self.bt_wire.pack(side="left", padx=(4, 0))
+        self.bt_fw = ttk.Button(top, command=self.open_firmware)  # lazнапаковується лише в режимі LCD
+        if self.mode == "lcd":
+            self.bt_fw.pack(side="left", padx=(4, 0))
         ttk.Separator(top, orient="vertical").pack(side="left", fill="y", padx=10)
         self.bt_open = ttk.Button(top, command=self.open_file); self.bt_open.pack(side="left")
         self.bt_save = ttk.Button(top, command=self.save_file); self.bt_save.pack(side="left", padx=4)
@@ -1000,6 +1134,18 @@ class App:
 
         self.verdict = tk.Label(self.root, anchor="w", padx=10, pady=6, font=("Segoe UI", 12, "bold"), fg="#111")
         self.verdict.pack(fill="x")
+
+        # панель рівнів сигналів (лише в режимі LCD)
+        self.sig_panel = tk.Frame(self.root, bg="#11161c")
+        self.sig_cells = {}
+        per = 8
+        for n, (key, label) in enumerate(LCD_SIG_DISPLAY):
+            cell = tk.Label(self.sig_panel, text=f"{label} —", font=("Consolas", 9),
+                            width=16, anchor="w", padx=6, pady=2, bg="#11161c", fg="#9aa3ad")
+            cell.grid(row=n // per, column=n % per, sticky="w", padx=1, pady=1)
+            self.sig_cells[key] = cell
+        if self.mode == "lcd":
+            self.sig_panel.pack(fill="x", padx=8, pady=(2, 0))
 
         pw = ttk.PanedWindow(self.root, orient="horizontal")
         pw.pack(fill="both", expand=True, padx=8, pady=(4, 0))
@@ -1020,7 +1166,7 @@ class App:
         pw.add(left, weight=3)
 
         right = ttk.Frame(pw)
-        self.tree = ttk.Treeview(right, columns=("st", "t", "ref", "dev"), show="tree headings", height=22)
+        self.tree = ttk.Treeview(right, columns=("st", "t", "ref", "dev"), show="tree headings", height=11)
         self.tree.column("#0", width=215, stretch=True)
         self.tree.column("st", width=215, stretch=True)
         self.tree.column("t", width=80, anchor="e", stretch=False)
@@ -1028,7 +1174,19 @@ class App:
         self.tree.column("dev", width=70, anchor="e", stretch=False)
         for k, c in COL.items():
             self.tree.tag_configure(k, background={OK: "#d8f5e3", WARN: "#fff3c4", ERR: "#ffd9d9", INFO: "#e6eefc", PLAIN: "#f2f3f5"}[k])
-        self.tree.pack(fill="both", expand=True)
+        self.tree.pack(fill="x")
+
+        # таблиця рівнів сигналів: очікується / факт / що перевірити (лише LCD)
+        self.sig_head = tk.Label(right, anchor="w", font=("Segoe UI", 10, "bold"), fg="#111")
+        self.sigtree = ttk.Treeview(right, columns=("exp", "fact", "note"), show="tree headings", height=15)
+        self.sigtree.column("#0", width=150, stretch=False)
+        self.sigtree.column("exp", width=70, anchor="center", stretch=False)
+        self.sigtree.column("fact", width=60, anchor="center", stretch=False)
+        self.sigtree.column("note", width=270, stretch=True)
+        for k, c in COL.items():
+            self.sigtree.tag_configure(k, background={OK: "#d8f5e3", WARN: "#fff3c4", ERR: "#ffd9d9", INFO: "#eef2f7", PLAIN: "#f2f3f5"}[k])
+        if self.mode == "lcd":
+            self.sig_head.pack(fill="x", pady=(6, 0)); self.sigtree.pack(fill="both", expand=True)
         pw.add(right, weight=2)
 
         bottom = ttk.Frame(self.root)
@@ -1044,6 +1202,11 @@ class App:
         self.an.lang = self.lang
         self.lb_port.configure(text=self.t("port")); self.lb_baud.configure(text=self.t("baud"))
         self.bt_ref.configure(text=self.t("refresh")); self.bt_wire.configure(text=self.t("wiring"))
+        self.bt_fw.configure(text=self.t("firmware"))
+        self.sig_head.configure(text=self.t("signals_title"))
+        self.sigtree.heading("#0", text={"ru": "Сигнал", "uk": "Сигнал", "en": "Signal"}[self.lang])
+        self.sigtree.heading("exp", text=self.t("col_exp")); self.sigtree.heading("fact", text=self.t("col_fact"))
+        self.sigtree.heading("note", text=self.t("col_note"))
         self.bt_conn.configure(text=self.t("disconnect") if self.running else self.t("connect"))
         self.bt_open.configure(text=self.t("open")); self.bt_save.configure(text=self.t("save"))
         self.bt_clear.configure(text=self.t("clear")); self.lb_lang.configure(text=self.t("lang"))
@@ -1124,10 +1287,21 @@ class App:
         self.cb_mode.set("LCD" if mode == "lcd" else "OLED")
         self.cb_baud.set("19200" if mode == "lcd" else "115200")
         self.root.title(f"{APP_NAME} — Steam Deck {'LCD' if mode=='lcd' else 'OLED'} — {APP_COPY}")
+        if mode == "lcd":
+            self.sig_panel.pack(fill="x", padx=8, pady=(2, 0), after=self.verdict)
+            self.bt_fw.pack(side="left", padx=(4, 0), after=self.bt_wire)
+            self.sig_head.pack(fill="x", pady=(6, 0)); self.sigtree.pack(fill="both", expand=True)
+        else:
+            self.sig_panel.pack_forget()
+            self.bt_fw.pack_forget()
+            self.sig_head.pack_forget(); self.sigtree.pack_forget()
         self.clear()
 
     def on_mode(self, _=None):
         self.set_mode("lcd" if self.cb_mode.get() == "LCD" else "oled")
+
+    def open_firmware(self):
+        webbrowser.open(FW_URL)
 
     def toggle(self):
         if self.running:
@@ -1276,6 +1450,36 @@ class App:
         msg = {OK: "verdict_ok", WARN: "verdict_warn", ERR: "verdict_err", INFO: "verdict_run"}[v]
         bg = {OK: "#d8f5e3", WARN: "#fff3c4", ERR: "#ffd9d9", INFO: "#e6eefc"}[v]
         self.verdict.configure(text=self.t(msg), bg=bg)
+        self.update_levels()
+        self.update_sigtree()
+
+    def update_sigtree(self):
+        if self.mode != "lcd" or not hasattr(self.an, "signal_rows"):
+            return
+        self.sigtree.delete(*self.sigtree.get_children())
+        for label, exp, cur, st, note in self.an.signal_rows():
+            if st == OK:
+                fact = str(exp)                       # досяг очікуваного рівня
+            elif st == ERR:
+                fact = str(1 - exp)                   # застряг на протилежному → відхилення
+            else:
+                fact = "—" if cur is None else str(cur)
+            mark = {OK: "✓", ERR: "✗ " + self.t("slow"), INFO: "?"}.get(st, "")
+            shown = note if note else mark
+            self.sigtree.insert("", "end", text=label,
+                                values=(str(exp), fact, shown), tags=(st,))
+
+    def update_levels(self):
+        levels = getattr(self.an, "levels", None)
+        for key, label in LCD_SIG_DISPLAY:
+            cell = self.sig_cells[key]
+            if not levels:
+                cell.configure(text=f"{label} —", fg="#9aa3ad", bg="#11161c")
+                continue
+            v = levels.get(key, 0)
+            cell.configure(text=f"{label} {v}",
+                           fg="#0e1116" if v else "#8b949e",
+                           bg="#2ecc71" if v else "#1b2129")
 
     def open_file(self):
         fn = filedialog.askopenfilename(filetypes=[("Log / RAW", "*.txt *.log *.bin"), ("*", "*.*")])
@@ -1287,7 +1491,9 @@ class App:
             self.stop()
         with open(fn, "rb") as f:
             blob = f.read()
-        if blob[:2] == b"\xa5\x5a":          # двійковий лог LCD
+        head = blob[:512]
+        is_lcd = b"\xa5\x5a\x02" in head or b"\xa5\x5a\x01" in head   # магія може йти після сміття
+        if is_lcd:                            # двійковий лог LCD
             self.set_mode("lcd")
             self.clear()
             dec = LcdDecoder()
