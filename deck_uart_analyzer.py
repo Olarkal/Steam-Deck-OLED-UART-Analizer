@@ -34,7 +34,7 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.6.5"
+APP_VER = "1.6.6"
 APP_SITE = "https://repair-fix.in.ua"
 FW_URL = "https://github.com/Olarkal/Steam-Deck-UART-Analizer/tree/main/firmware"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
@@ -64,7 +64,7 @@ UI = {
         "hint": "Подсказка:",
         "wiring": "Распиновка UART", "wiring_title": "Распиновка UART Steam Deck",
         "firmware": "Прошивка LCD…",
-        "load_ref": "Эталон…", "tab_log": "Лог", "tab_ref": "Эталон", "ref_cleared": "Эталон сброшен",
+        "load_ref": "Эталон…", "compare": "Сравнить с эталоном", "tab_log": "Лог", "tab_ref": "Эталон", "ref_cleared": "Эталон сброшен",
         "signals_title": "Сигналы (уровни)", "col_exp": "Ожид.", "col_fact": "Факт", "col_note": "Что проверить",
         "wiring_text": "Точка «UART RX» на плате → вход RX адаптера USB-UART (EC передаёт, адаптер принимает).\nGND → GND адаптера. TX адаптера не подключать.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Сначала подключите и запустите запись, потом подавайте АКБ / зарядку.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не выводит. Лог получается только с диагностической прошивкой EC — двоичный поток на 115200 8N1. Точка TX на плате — «UART RX» (шарик M1 / GPE6), рядом с EC. GND → GND, адаптер 3,3 В, TX адаптера не подключать. Выберите режим LCD вверху. Обе ревизии платы — один EC, распиновка та же. Перед снятием лога: сохраните родной дамп SPI → прошейте диагностический образ → снимите лог → верните родной дамп.",
@@ -92,7 +92,7 @@ UI = {
         "hint": "Підказка:",
         "wiring": "Розпіновка UART", "wiring_title": "Розпіновка UART Steam Deck",
         "firmware": "Прошивка LCD…",
-        "load_ref": "Еталон…", "tab_log": "Лог", "tab_ref": "Еталон", "ref_cleared": "Еталон скинуто",
+        "load_ref": "Еталон…", "compare": "Порівняти з еталоном", "tab_log": "Лог", "tab_ref": "Еталон", "ref_cleared": "Еталон скинуто",
         "signals_title": "Сигнали (рівні)", "col_exp": "Очік.", "col_fact": "Факт", "col_note": "Що перевірити",
         "wiring_text": "Точка «UART RX» на платі → вхід RX адаптера USB-UART (EC передає, адаптер приймає).\nGND → GND адаптера. TX адаптера не підключати.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Спочатку підключіть і запустіть запис, потім подавайте АКБ / зарядку.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не виводить. Лог отримується лише з діагностичною прошивкою EC — двійковий потік на 115200 8N1. Точка TX на платі — «UART RX» (кулька M1 / GPE6), поруч з EC. GND → GND, адаптер 3,3 В, TX адаптера не підключати. Виберіть режим LCD вгорі. Обидві ревізії плати — один EC, розпіновка та сама. Перед зняттям логу: збережіть рідний дамп SPI → прошийте діагностичний образ → зніміть лог → поверніть рідний дамп.",
@@ -120,7 +120,7 @@ UI = {
         "hint": "Hint:",
         "wiring": "UART pinout", "wiring_title": "Steam Deck UART pinout",
         "firmware": "LCD firmware…",
-        "load_ref": "Reference…", "tab_log": "Log", "tab_ref": "Reference", "ref_cleared": "Reference cleared",
+        "load_ref": "Reference…", "compare": "Compare with reference", "tab_log": "Log", "tab_ref": "Reference", "ref_cleared": "Reference cleared",
         "signals_title": "Signals (levels)", "col_exp": "Exp.", "col_fact": "Act.", "col_note": "What to check",
         "wiring_text": "Board point \u201cUART RX\u201d → RX input of the USB-UART adapter (EC transmits, adapter receives).\nGND → adapter GND. Do not connect adapter TX.\n3.3 V adapter (not 5 V), 115200, 8N1. Connect and start capture first, then apply battery / charger.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): no UART by default. A log is only available with the diagnostic EC firmware — a binary stream at 115200 8N1. Board TX point is \"UART RX\" (ball M1 / GPE6) next to the EC. GND → GND, 3.3 V adapter, do not connect adapter TX. Select LCD mode at the top. Both board revisions share the same EC and pinout. Before capturing: save the stock SPI dump → flash the diagnostic image → capture → flash the stock dump back.",
@@ -1148,6 +1148,7 @@ class App:
         self.ref_an = None            # аналізатор еталонного лога (для порівняння)
         self.ref_name = None
         self.ref_blob = None
+        self.ref_builtin = False      # True = завантажено вбудований еталон (не користувацький)
         self.lcd_dec = None
         self.q = queue.Queue()
         self.ser = None
@@ -1167,6 +1168,8 @@ class App:
             pass
         root.minsize(980, 560)
         self.build()
+        self._load_builtin_ref()      # вбудований еталон під стартовий режим (OLED)
+        self.render_stages()
         self.refresh_ports()
         self.root.after(50, self.poll)
         self.root.after(500, self.tick)
@@ -1197,6 +1200,9 @@ class App:
     # ------------------------------------------------------------ побудова UI
     def t(self, k):
         return UI[self.lang][k]
+
+    def tr(self, ru, uk, en):
+        return {"ru": ru, "uk": uk, "en": en}[self.lang]
 
     def _build_logtext(self, parent):
         """Текстова панель лога (у вкладці): Text + скроли + теги кольорів."""
@@ -1244,7 +1250,8 @@ class App:
         ttk.Separator(top, orient="vertical").pack(side="left", fill="y", padx=10)
         self.bt_open = ttk.Button(top, command=self.open_file); self.bt_open.pack(side="left")
         self.bt_eta = ttk.Button(top, command=self.load_reference); self.bt_eta.pack(side="left", padx=4)
-        self.bt_save = ttk.Button(top, command=self.save_file); self.bt_save.pack(side="left")
+        self.bt_cmp = ttk.Button(top, command=self.compare_with_ref); self.bt_cmp.pack(side="left")
+        self.bt_save = ttk.Button(top, command=self.save_file); self.bt_save.pack(side="left", padx=4)
         self.bt_clear = ttk.Button(top, command=self.clear); self.bt_clear.pack(side="left", padx=4)
         self.cb_lang = ttk.Combobox(top, width=4, state="readonly", values=["UA", "RU", "EN"])
         self.cb_lang.set({"ru": "RU", "en": "EN"}.get(self.lang, "UA"))   # відновлена мова
@@ -1321,7 +1328,7 @@ class App:
         self.sigtree.heading("note", text=self.t("col_note"))
         self.bt_conn.configure(text=self.t("disconnect") if self.running else self.t("connect"))
         self.bt_open.configure(text=self.t("open")); self.bt_save.configure(text=self.t("save"))
-        self.bt_eta.configure(text=self.t("load_ref"))
+        self.bt_eta.configure(text=self.t("load_ref")); self.bt_cmp.configure(text=self.t("compare"))
         self.bt_clear.configure(text=self.t("clear")); self.lb_lang.configure(text=self.t("lang"))
         self.lognb.tab(0, text=self.t("tab_log"))
         self.lognb.tab(1, text=(self.ref_name or self.t("tab_ref")))
@@ -1367,11 +1374,98 @@ class App:
             return
         self.ref_blob = blob
         self.ref_name = os.path.basename(path)
+        self.ref_builtin = False      # користувацький еталон має пріоритет
         self._render_ref()
         self.lognb.tab(1, text=self.ref_name)
         self.lognb.select(1)
         self.status.configure(text=self.t("tab_ref") + ": " + self.ref_name)
         self.apply_lang()
+
+    def _load_builtin_ref(self):
+        """Підвантажити вбудований еталон для поточного режиму (OLED/LCD)."""
+        try:
+            import reference_log as rl
+            import base64
+            if self.mode == "lcd":
+                data, name = rl.REF_LCD, rl.REF_LCD_NAME
+            else:
+                data, name = rl.REF_OLED, rl.REF_OLED_NAME
+            self.ref_blob = base64.b64decode("".join(data))
+            self.ref_name = name
+            self.ref_builtin = True
+            self._render_ref()
+            self.lognb.tab(1, text=self.ref_name)
+        except Exception:
+            pass
+
+    def compare_with_ref(self):
+        """Порівняти поточний лог з еталоном і показати КРИТИЧНІ відмінності (не час)."""
+        cur, ref = self.an, self.ref_an
+        tr = self.tr
+        if ref is None or type(ref) is not type(cur):
+            self._compare_popup([(INFO, tr("Загрузите эталон того же типа (OLED/LCD).",
+                                           "Завантажте еталон того самого типу (OLED/LCD).",
+                                           "Load a reference of the same type (OLED/LCD)."))])
+            return
+        order = [s[0] for s in cur.STAGES]
+        nm = {s[0]: {"ru": s[1], "uk": s[2], "en": s[3]}[self.lang] for s in cur.STAGES}
+
+        def last_reached(a):
+            r = None
+            for k in order:
+                if a.stages[k][0] is not None:
+                    r = k
+            return r
+        cur_last, ref_last = last_reached(cur), last_reached(ref)
+        head = [(PLAIN, f'{tr("Эталон","Еталон","Reference")} «{self.ref_name}»: {tr("дошёл до","дійшов до","reached")} {nm.get(ref_last,"—")}'),
+                (PLAIN, f'{tr("Текущий","Поточний","Current")}: {tr("дошёл до","дійшов до","reached")} {nm.get(cur_last,"—")}')]
+        # перша розбіжність: еталон пройшов етап (OK), поточний — ні
+        div = next((k for k in order if ref.stages[k][0] == OK and cur.stages[k][0] != OK), None)
+        crit = []
+        short = False
+        if div is not None:
+            stat = cur.stages[div][1] or tr("не достигнут","не досягнуто","not reached")
+            crit.append((ERR, f'⛔ {tr("Останавливается на","Зупиняється на","Stops at")} «{nm[div]}»: {stat}'))
+            after = (cur.t - cur.t_s0) if (getattr(cur, "t_s0", None) is not None) else None
+            if div in ("apu", "mem") and after is not None and after <= LCD_PSP_TIMEOUT:
+                short = True
+        # критичні відхилення сигналів (лише надійні — chk)
+        if hasattr(cur, "signal_devs"):
+            for r in cur.signal_devs():
+                crit.append((ERR, f'⛔ {r[0]}: {r[4]}'))
+        # контекст: АКБ / екран відрізняються (пояснює різницю, не поломка)
+        ctx = []
+        if hasattr(cur, "signal_rows"):
+            cr = {x[0]: x for x in cur.signal_rows()}
+            rr = {x[0]: x for x in ref.signal_rows()}
+            for key in (tr("АКБ","АКБ","Battery"), tr("Экран","Екран","Display")):
+                if key in cr and key in rr and cr[key][2] != rr[key][2]:
+                    ctx.append((INFO, f'{key}: {tr("эталон","еталон","ref")} «{rr[key][4]}», {tr("текущий","поточний","current")} «{cr[key][4]}»'))
+        if short:
+            ctx.append((WARN, tr("Текущий лог короткий — снимите ≥60 с после S0, прежде чем делать вывод.",
+                                 "Поточний лог короткий — зніміть ≥60 с після S0, перш ніж робити висновок.",
+                                 "Current log is short — capture ≥60s after S0 before concluding.")))
+        rep = head + [(PLAIN, "")]
+        if crit:
+            rep += [(PLAIN, tr("Критичные различия:","Критичні відмінності:","Critical differences:"))] + crit
+        else:
+            rep += [(OK, tr("Критичных различий с эталоном нет.","Критичних відмінностей з еталоном немає.","No critical differences from the reference."))]
+        if ctx:
+            rep += [(PLAIN, ""), (PLAIN, tr("Контекст (не поломка платы):","Контекст (не поломка плати):","Context (not a board fault):"))] + ctx
+        self._compare_popup(rep)
+
+    def _compare_popup(self, rows):
+        win = tk.Toplevel(self.root)
+        win.title(self.t("compare")); win.geometry("640x420"); win.transient(self.root)
+        t = tk.Text(win, wrap="word", font=("Segoe UI", 11), padx=12, pady=10,
+                    bg="#ffffff", relief="flat")
+        for k, c in {OK: "#1a7f37", WARN: "#8a5a00", ERR: "#b42318", INFO: "#0a5cff", PLAIN: "#111"}.items():
+            t.tag_configure(k, foreground=c)
+        t.tag_configure("b", font=("Segoe UI", 11, "bold"))
+        for lvl, text in rows:
+            t.insert("end", text + "\n", (lvl,) + (("b",) if lvl in (ERR, OK) else ()))
+        t.configure(state="disabled")
+        t.pack(fill="both", expand=True)
 
     def _render_ref(self):
         """Розібрати збережений еталонний лог у вкладку «Еталон» поточною мовою."""
@@ -1401,6 +1495,10 @@ class App:
                 self.rtxt.insert("end", "\n")
         self.rtxt.configure(state="disabled")
         self.ref_an = ra
+        try:
+            self.tree.heading("ref", text=self.t("tab_ref"))   # «Еталон» замість «Очікувано»
+        except Exception:
+            pass
 
     # ------------------------------------------------------------ схема підключення
     def _scroll_body(self, parent):
@@ -1476,6 +1574,8 @@ class App:
             self.bt_fw.pack(side="left", padx=(4, 0), after=self.bt_wire)
         else:
             self.bt_fw.pack_forget()
+        if self.ref_blob is None or self.ref_builtin:   # вбудований еталон під режим
+            self._load_builtin_ref()
         self._layout_right()
         self.clear()
 
