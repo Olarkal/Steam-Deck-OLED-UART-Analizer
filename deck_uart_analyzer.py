@@ -34,7 +34,7 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.6.6"
+APP_VER = "1.6.7"
 APP_SITE = "https://repair-fix.in.ua"
 FW_URL = "https://github.com/Olarkal/Steam-Deck-UART-Analizer/tree/main/firmware"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
@@ -1158,6 +1158,7 @@ class App:
         self.raw = []                 # OLED: рядки тексту; LCD: не використовується
         self.raw_bytes = bytearray()  # LCD: сирі байти для повторного розбору
         self.hang_reported = None
+        self._bulk = False            # під час масового розбору пропускаємо перемальовку щокадру
         root.title(f"{APP_NAME} — Steam Deck OLED / LCD — {APP_COPY}")
         root.geometry("1480x800")
         try:  # іконка вікна — той самий icon.ico, що й у .exe
@@ -1331,7 +1332,8 @@ class App:
         self.bt_eta.configure(text=self.t("load_ref")); self.bt_cmp.configure(text=self.t("compare"))
         self.bt_clear.configure(text=self.t("clear")); self.lb_lang.configure(text=self.t("lang"))
         self.lognb.tab(0, text=self.t("tab_log"))
-        self.lognb.tab(1, text=(self.ref_name or self.t("tab_ref")))
+        # вкладка: ім'я файлу лише для користувацького еталона, інакше локалізоване «Еталон»
+        self.lognb.tab(1, text=(self.ref_name if (self.ref_an is not None and not self.ref_builtin) else self.t("tab_ref")))
         self.tree.heading("#0", text=self.t("stage")); self.tree.heading("st", text=self.t("status"))
         self.tree.heading("t", text=self.t("time"))
         self.tree.heading("ref", text=(self.t("tab_ref") if self.ref_an else self.t("ref")))
@@ -1344,21 +1346,31 @@ class App:
         self._cfg_save(lang=self.lang)                  # запам'ятати мову між запусками
         if getattr(self, "ref_blob", None):             # перерозбір еталона новою мовою
             self._render_ref()
+            if self.ref_builtin:
+                self.ref_name = self._builtin_ref_name()  # локалізувати назву вбудованого
         self.apply_lang()
         if self.running:
             return
         if self.mode == "lcd" and self.raw_bytes:      # перерозбір кадрів новою мовою
             blob = bytes(self.raw_bytes)
             self.clear()
-            dec = LcdDecoder()
-            for fr in dec.feed(blob):
-                self.add_frame(fr, live=False)
+            self._bulk = True
+            try:
+                dec = LcdDecoder()
+                for fr in dec.feed(blob):
+                    self.add_frame(fr, live=False)
+            finally:
+                self._bulk = False
             self.finish_file()
         elif self.raw:                                 # перерозбір тексту новою мовою
             lines = list(self.raw)
             self.clear(keep_raw=False)
-            for ln in lines:
-                self.add_line(ln, live=False)
+            self._bulk = True
+            try:
+                for ln in lines:
+                    self.add_line(ln, live=False)
+            finally:
+                self._bulk = False
             self.finish_file()
 
     def load_reference(self):
@@ -1381,20 +1393,22 @@ class App:
         self.status.configure(text=self.t("tab_ref") + ": " + self.ref_name)
         self.apply_lang()
 
+    def _builtin_ref_name(self):
+        if self.mode == "lcd":
+            return self.tr("эталон LCD (полная загрузка)", "еталон LCD (повна загрузка)", "LCD reference (full boot)")
+        return self.tr("эталон OLED (полная загрузка)", "еталон OLED (повна загрузка)", "OLED reference (full boot)")
+
     def _load_builtin_ref(self):
         """Підвантажити вбудований еталон для поточного режиму (OLED/LCD)."""
         try:
             import reference_log as rl
             import base64
-            if self.mode == "lcd":
-                data, name = rl.REF_LCD, rl.REF_LCD_NAME
-            else:
-                data, name = rl.REF_OLED, rl.REF_OLED_NAME
+            data = rl.REF_LCD if self.mode == "lcd" else rl.REF_OLED
             self.ref_blob = base64.b64decode("".join(data))
-            self.ref_name = name
+            self.ref_name = self._builtin_ref_name()   # локалізована назва
             self.ref_builtin = True
             self._render_ref()
-            self.lognb.tab(1, text=self.ref_name)
+            self.lognb.tab(1, text=self.t("tab_ref"))  # у вкладці — локалізоване «Еталон»
         except Exception:
             pass
 
@@ -1652,9 +1666,12 @@ class App:
                 self.q.put(("line", ln.decode("latin-1")))
 
     def poll(self):
+        got = False
+        self._bulk = True                 # зливаємо чергу без перемальовки щокадру
         try:
             while True:
                 kind, val = self.q.get_nowait()
+                got = True
                 if kind == "line":
                     # періодичний статус АКБ не рахуємо як «рух» запуску
                     if not re.match(r"\s*(bat:\d|charge_request)", val):
@@ -1667,6 +1684,11 @@ class App:
                     self.stop(); self.status.configure(text=val)
         except queue.Empty:
             pass
+        finally:
+            self._bulk = False
+        if got:                           # одна перемальовка на весь пакет
+            self.txt.see("end")
+            self.render_stages()
         self.root.after(50, self.poll)
 
     def tick(self):
@@ -1695,8 +1717,9 @@ class App:
             self.txt.insert("end", "   ← " + dec, lvl + "_d")
         self.txt.insert("end", "\n")
         self.txt.configure(state="disabled")
-        self.txt.see("end")
-        self.render_stages()
+        if not self._bulk:                 # під час масового розбору не перемальовуємо щокадру
+            self.txt.see("end")
+            self.render_stages()
 
     def add_frame(self, fr, live):
         self.raw_bytes += fr["raw"]
@@ -1711,8 +1734,9 @@ class App:
             self.txt.insert("end", "   ← " + dec, lvl + "_d")
         self.txt.insert("end", "\n")
         self.txt.configure(state="disabled")
-        self.txt.see("end")
-        self.render_stages()
+        if not self._bulk:
+            self.txt.see("end")
+            self.render_stages()
 
     def write_note(self, lvl, text):
         self.txt.configure(state="normal")
@@ -1807,9 +1831,13 @@ class App:
         if is_lcd:                            # двійковий лог LCD
             self.set_mode("lcd")
             self.clear()
-            dec = LcdDecoder()
-            for fr in dec.feed(blob):
-                self.add_frame(fr, live=False)
+            self._bulk = True
+            try:
+                dec = LcdDecoder()
+                for fr in dec.feed(blob):
+                    self.add_frame(fr, live=False)
+            finally:
+                self._bulk = False
             self.finish_file()
             self.status.configure(text=self.t("file_loaded").format(f=fn))
             return
@@ -1819,8 +1847,12 @@ class App:
         except UnicodeDecodeError:
             data = blob.decode("latin-1")
         self.clear()
-        for ln in data.splitlines():
-            self.add_line(ln, live=False)
+        self._bulk = True
+        try:
+            for ln in data.splitlines():
+                self.add_line(ln, live=False)
+        finally:
+            self._bulk = False
         self.finish_file()
         self.status.configure(text=self.t("file_loaded").format(f=fn))
 
@@ -1829,6 +1861,7 @@ class App:
         if r:
             self.write_note(*r)
         self.render_stages()
+        self.txt.see("end")
 
     def save_file(self):
         if self.mode == "lcd":
