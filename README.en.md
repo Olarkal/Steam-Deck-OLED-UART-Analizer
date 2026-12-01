@@ -55,7 +55,7 @@ Use a **3.3 V** adapter (not 5 V), **115200, 8N1**. Connect UART and start captu
 
 ## LCD mode (IT5570)
 
-Steam Deck LCD prints nothing over UART by default, so it needs a **diagnostic EC firmware** that emits a binary stream at 19200 8N1. Switch to **LCD** mode at the top — the file format is also auto-detected (`.bin` with the `A5 5A` magic).
+Steam Deck LCD prints nothing over UART by default, so it needs a **diagnostic EC firmware** that emits a binary stream at 115200 8N1. Switch to **LCD** mode at the top — the file format is also auto-detected (`.bin` with the `A5 5A` magic).
 
 - **"Signals (levels)" table** on the right: for each of the 15 power lines — expected level, actual level, and what to check on a deviation. If a signal never reaches its expected level during the whole boot (e.g. `VR_ON`, `ALL_SYS_PWRGD`, `PLTRST#`), the row turns red and shows which rail to look at. The tail after a button-press shutdown and reset pulses do not count as deviations.
 - **"LCD firmware…" button** opens the [`firmware/`](firmware/README.md) folder — both images (`default` for normal diagnosis, `full` for boards that never reach S0) can be downloaded straight from the app.
@@ -123,7 +123,7 @@ All logs come from a working DA0F7GMBAE0 rev E board, EC G01090. `python tests/c
 ## Limitations
 
 - **Steam Deck OLED** (EC ITE IT81302) — text log at 115200, OLED mode.
-- **Steam Deck LCD** (EC ITE IT5570) — LCD mode, needs a diagnostic EC firmware (binary stream 19200 8N1). See the [LCD mode](#lcd-mode-it5570) section. The signal-level reference is derived from a known-good board's log; the `R_SYSPWROK` and `SLP_S4#` bits are marked "bit unverified" for now (they don't assert on a good board — being verified against `monitor.html`).
+- **Steam Deck LCD** (EC ITE IT5570) — LCD mode, needs a diagnostic EC firmware (binary stream 115200 8N1). See the [LCD mode](#lcd-mode-it5570) section. The reference is derived from known-good board logs; the `SLP_S4#`/GPI0 and `SYSPWROK`/GPJ6 pins are decoded as **battery** and **display-cable** presence — shown directly in the signal table.
 - Signals named in `P_Seq` hints are **assumptions** based on a Chromebook IT8320 reference and are marked "assumed". Exact mapping needs a scope.
 - AMD codes come from AGESA tables of server boards (Gigabyte MJ11-EC0, MZ01-CEx). Some numbers may differ on the Van Gogh APU.
 - Codes found in no table are shown grey without decoding.

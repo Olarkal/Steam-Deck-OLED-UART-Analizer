@@ -34,7 +34,7 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.6.3"
+APP_VER = "1.6.4"
 APP_SITE = "https://repair-fix.in.ua"
 FW_URL = "https://github.com/Olarkal/Steam-Deck-UART-Analizer/tree/main/firmware"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
@@ -66,7 +66,7 @@ UI = {
         "firmware": "Прошивка LCD…",
         "signals_title": "Сигналы (уровни)", "col_exp": "Ожид.", "col_fact": "Факт", "col_note": "Что проверить",
         "wiring_text": "Точка «UART RX» на плате → вход RX адаптера USB-UART (EC передаёт, адаптер принимает).\nGND → GND адаптера. TX адаптера не подключать.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Сначала подключите и запустите запись, потом подавайте АКБ / зарядку.",
-        "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не выводит. Лог получается только с диагностической прошивкой EC — двоичный поток на 19200 8N1. Точка TX на плате — «UART RX» (шарик M1 / GPE6), рядом с EC. GND → GND, адаптер 3,3 В, TX адаптера не подключать. Выберите режим LCD вверху. Обе ревизии платы — один EC, распиновка та же. Перед снятием лога: сохраните родной дамп SPI → прошейте диагностический образ → снимите лог → верните родной дамп.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не выводит. Лог получается только с диагностической прошивкой EC — двоичный поток на 115200 8N1. Точка TX на плате — «UART RX» (шарик M1 / GPE6), рядом с EC. GND → GND, адаптер 3,3 В, TX адаптера не подключать. Выберите режим LCD вверху. Обе ревизии платы — один EC, распиновка та же. Перед снятием лога: сохраните родной дамп SPI → прошейте диагностический образ → снимите лог → верните родной дамп.",
         "lcd_c1_note": "DAF7AAMBAC1 rev C1: отдельной точки/разъёма нет — TX (M1 / GPE6) выводится из-под мультиконтроллера (EC). Тонким проводом поднимитесь к шарику M1 под EC, GND — на любой земле рядом. EC и распиновка те же, что на rev F, отличается только доступ к точке. Перед снятием лога: сохраните родной дамп SPI → прошейте диагностический образ → снимите лог → верните родной дамп.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
@@ -93,7 +93,7 @@ UI = {
         "firmware": "Прошивка LCD…",
         "signals_title": "Сигнали (рівні)", "col_exp": "Очік.", "col_fact": "Факт", "col_note": "Що перевірити",
         "wiring_text": "Точка «UART RX» на платі → вхід RX адаптера USB-UART (EC передає, адаптер приймає).\nGND → GND адаптера. TX адаптера не підключати.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Спочатку підключіть і запустіть запис, потім подавайте АКБ / зарядку.",
-        "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не виводить. Лог отримується лише з діагностичною прошивкою EC — двійковий потік на 19200 8N1. Точка TX на платі — «UART RX» (кулька M1 / GPE6), поруч з EC. GND → GND, адаптер 3,3 В, TX адаптера не підключати. Виберіть режим LCD вгорі. Обидві ревізії плати — один EC, розпіновка та сама. Перед зняттям логу: збережіть рідний дамп SPI → прошийте діагностичний образ → зніміть лог → поверніть рідний дамп.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не виводить. Лог отримується лише з діагностичною прошивкою EC — двійковий потік на 115200 8N1. Точка TX на платі — «UART RX» (кулька M1 / GPE6), поруч з EC. GND → GND, адаптер 3,3 В, TX адаптера не підключати. Виберіть режим LCD вгорі. Обидві ревізії плати — один EC, розпіновка та сама. Перед зняттям логу: збережіть рідний дамп SPI → прошийте діагностичний образ → зніміть лог → поверніть рідний дамп.",
         "lcd_c1_note": "DAF7AAMBAC1 rev C1: окремої точки/розʼєму немає — TX (M1 / GPE6) виводиться з-під мультиконтролера (EC). Тонким дротом підніміться до кульки M1 під EC, GND — на будь-якій землі поруч. EC і розпіновка ті самі, що на rev F, відрізняється лише доступ до точки. Перед зняттям логу: збережіть рідний дамп SPI → прошийте діагностичний образ → зніміть лог → поверніть рідний дамп.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
@@ -120,7 +120,7 @@ UI = {
         "firmware": "LCD firmware…",
         "signals_title": "Signals (levels)", "col_exp": "Exp.", "col_fact": "Act.", "col_note": "What to check",
         "wiring_text": "Board point \u201cUART RX\u201d → RX input of the USB-UART adapter (EC transmits, adapter receives).\nGND → adapter GND. Do not connect adapter TX.\n3.3 V adapter (not 5 V), 115200, 8N1. Connect and start capture first, then apply battery / charger.",
-        "lcd_note": "Steam Deck LCD (EC ITE IT5570): no UART by default. A log is only available with the diagnostic EC firmware — a binary stream at 19200 8N1. Board TX point is \"UART RX\" (ball M1 / GPE6) next to the EC. GND → GND, 3.3 V adapter, do not connect adapter TX. Select LCD mode at the top. Both board revisions share the same EC and pinout. Before capturing: save the stock SPI dump → flash the diagnostic image → capture → flash the stock dump back.",
+        "lcd_note": "Steam Deck LCD (EC ITE IT5570): no UART by default. A log is only available with the diagnostic EC firmware — a binary stream at 115200 8N1. Board TX point is \"UART RX\" (ball M1 / GPE6) next to the EC. GND → GND, 3.3 V adapter, do not connect adapter TX. Select LCD mode at the top. Both board revisions share the same EC and pinout. Before capturing: save the stock SPI dump → flash the diagnostic image → capture → flash the stock dump back.",
         "lcd_c1_note": "DAF7AAMBAC1 rev C1: no dedicated point/connector — TX (M1 / GPE6) is routed out from under the multicontroller (EC). Run a thin wire to ball M1 beneath the EC; GND to any nearby ground. Same EC and pinout as rev F — only the access to the point differs. Before capturing: save the stock SPI dump → flash the diagnostic image → capture → flash the stock dump back.",
         "oled_note": "Steam Deck OLED — EC ITE IT81302.",
     },
@@ -795,9 +795,9 @@ LCD_SIGNALS=[("ACIN#",1,0,True),("VDDQ_PWRGD",4,1,False),("NBSWON#",1,3,True),("
 ("SLP_S3#",6,6,True),("RUN_ON",7,0,False),("S5_ON",6,2,False),("R_SYSPWROK",9,6,False),
 ("VR_ON",8,3,False),("EC_RTC_RST",8,5,False),("ALL_SYS_PWRGD",8,4,False),("SLP_S4#",8,0,True),
 ("R_RSMRST#_EC",2,3,True),("PLTRST#",3,4,True),("R_PCH_PWROK",3,5,False)]
-LCD_EVENTS={1:"BOOT",2:"STATE_BEGIN",5:"STATE_COMMIT",6:"POST_CHANGED",7:"STEP_ADVANCE",8:"POST"}
-# очікувана довжина кадру за типом події (0x17=повний, 0x08=компактний) — для валідації
-LCD_EVENT_LEN={1:0x17,2:0x17,5:0x17,7:0x17,6:0x08,8:0x08}
+LCD_EVENTS={1:"BOOT",2:"STATE_BEGIN",3:"STEP_ADVANCE",5:"STATE_COMMIT",6:"POST",7:"GPIO_CHANGE",8:"DROP"}
+# очікувана довжина кадру за типом події (0x17=знімок, 0x08=POST/DROP) — для валідації
+LCD_EVENT_LEN={1:0x17,2:0x17,3:0x17,5:0x17,7:0x17,6:0x08,8:0x08}
 
 # (key, ru, uk, en, expected_sec, tol)
 # expected_sec — ЕТАЛОН від старту секвенсора (перший state 0x50: подача живлення/автостарт
@@ -813,7 +813,7 @@ LCD_STAGES=[
  ("apu",    "APU стартовал (POST E292)","APU стартував (POST E292)","APU started (POST E292)",16.3,None),
  ("pltrst", "PLTRST# снят",            "PLTRST# знято",            "PLTRST# released",    17.1, None),
  ("mem",    "Тренировка памяти",       "Тренування пам'яті",       "Memory training",     16.3, None),
- ("bios",   "BIOS (Insyde)",           "BIOS (Insyde)",            "BIOS (Insyde)",       30.2, None),
+ ("bios",   "BIOS (Insyde)",           "BIOS (Insyde)",            "BIOS (Insyde)",       None, None),
  ("logo",   "Логотип (0217/021D)",     "Логотип (0217/021D)",      "Logo (0217/021D)",    34.2, None),
  ("bootldr","Загрузчик (02FB)",        "Завантажувач (02FB)",      "Bootloader (02FB)",   34.6, None),
  ("os",     "ОС (ACPI, 02A7)",         "ОС (ACPI, 02A7)",          "OS (ACPI, 02A7)",     37.3, None),
@@ -825,23 +825,25 @@ LCD_PSP_TIMEOUT=60.0   # несправність — лише якщо нема
 # Семантика «Факт»: чи сигнал ХОЧ РАЗ досяг очікуваного рівня за весь запуск
 # (хвіст після вимкнення кнопкою та імпульси скидання ігноруються).
 # expected: 1 або 0.  Третє поле — категорія:
+# Звірено автором прошивки по 19 завантаженнях/217 знімках (I/J читаються достовірно):
 #   "chk"  — надійний сигнал: якщо не досяг expected → відхилення (червоне).
-#   "ij"   — GPIO групи I/J: за даташитом IT5570 читання піна в alt-function може бути
-#            недостовірним (power_gpio_map.json, mirror_caveat). Показуємо рівень, НЕ краснимо.
-#   "info" — ACIN#: з підключеною зарядкою скаче 1/0, для вердикту непридатний (звірити сигнал).
+#   "batt" — SLP_S4#/GPI0 = наявність АКБ (0=є, 1=нема). Статус, не вердикт.
+#   "disp" — R_SYSPWROK/GPJ6 = шлейф екрана (0=підключено, 1=нема). Статус, не вердикт.
+#   "board"— VR_ON/EC_RTC_RST: рівень залежить від конкретної плати → лише показ.
+#   "info" — ACIN#: з зарядкою скаче 1/0, для вердикту непридатний.
 LCD_EXPECT = {
- "ACIN#":        (0, "info"),
+ "ACIN#":        (None, "info"),
  "VDDQ_PWRGD":   (1, "chk"),
  "NBSWON#":      (1, "chk"),
  "SUS_ON":       (1, "chk"),
  "SLP_S3#":      (1, "chk"),
  "RUN_ON":       (1, "chk"),
  "S5_ON":        (1, "chk"),
- "R_SYSPWROK":   (1, "ij"),
- "VR_ON":        (1, "ij"),
- "EC_RTC_RST":   (1, "ij"),
- "ALL_SYS_PWRGD":(1, "ij"),
- "SLP_S4#":      (1, "ij"),
+ "R_SYSPWROK":   (None, "disp"),
+ "VR_ON":        (None, "board"),
+ "EC_RTC_RST":   (None, "board"),
+ "ALL_SYS_PWRGD":(1, "chk"),
+ "SLP_S4#":      (None, "batt"),
  "R_RSMRST#_EC": (1, "chk"),
  "PLTRST#":      (1, "chk"),
  "R_PCH_PWROK":  (1, "chk"),
@@ -851,7 +853,7 @@ LCD_EXPECT = {
 # Ранні рейли → до S0; PLTRST# → лише коли APU реально видав POST.
 LCD_SIG_GATE = {
  "VDDQ_PWRGD":"s0","NBSWON#":"s0","SUS_ON":"s0","SLP_S3#":"s0","RUN_ON":"s0",
- "S5_ON":"s5","R_RSMRST#_EC":"s0","R_PCH_PWROK":"s0","PLTRST#":"apu",
+ "S5_ON":"s5","R_RSMRST#_EC":"s0","R_PCH_PWROK":"s0","ALL_SYS_PWRGD":"s0","PLTRST#":"apu",
 }
 # Що перевіряти, коли сигнал не вийшов на очікуваний рівень  (ru, uk, en)
 LCD_SIG_CHECK = {
@@ -959,13 +961,13 @@ class LcdDecoder:
 def sig_levels(gpio):
     return {n:(gpio[idx]>>bit)&1 for n,idx,bit,al in LCD_SIGNALS}
 
-# Порядок і підписи для панелі рівнів (як у моніторі). † — дзеркало GPIO I/J,
-# може бути недостовірним у режимі альт-функції.
+# Порядок і підписи для таблиці рівнів. SLP_S4#/GPI0 і R_SYSPWROK/GPJ6 розшифровано
+# автором прошивки як наявність АКБ і шлейфа екрана (підпис ставиться в signal_rows).
 LCD_SIG_DISPLAY = [
-    ("ACIN#", "ACIN#"), ("VR_ON", "VR_ON †"), ("NBSWON#", "NBSWON#"), ("SUS_ON", "SUS_ON"),
-    ("S5_ON", "S5_ON"), ("SLP_S4#", "SLP_S4# †"), ("SLP_S3#", "SLP_S3#"), ("RUN_ON", "RUN_ON"),
-    ("VDDQ_PWRGD", "VDDQ_PWRGD"), ("ALL_SYS_PWRGD", "ALL_SYS_PWRGD †"), ("R_PCH_PWROK", "PCH_PWROK"),
-    ("R_RSMRST#_EC", "RSMRST#"), ("PLTRST#", "PLTRST#"), ("R_SYSPWROK", "SYSPWROK †"), ("EC_RTC_RST", "RTC_RST †"),
+    ("ACIN#", "ACIN#"), ("VR_ON", "VR_ON"), ("NBSWON#", "NBSWON#"), ("SUS_ON", "SUS_ON"),
+    ("S5_ON", "S5_ON"), ("SLP_S4#", "SLP_S4#"), ("SLP_S3#", "SLP_S3#"), ("RUN_ON", "RUN_ON"),
+    ("VDDQ_PWRGD", "VDDQ_PWRGD"), ("ALL_SYS_PWRGD", "ALL_SYS_PWRGD"), ("R_PCH_PWROK", "PCH_PWROK"),
+    ("R_RSMRST#_EC", "RSMRST#"), ("PLTRST#", "PLTRST#"), ("R_SYSPWROK", "SYSPWROK"), ("EC_RTC_RST", "RTC_RST"),
 ]
 
 class LcdAnalyzer:
@@ -1012,12 +1014,15 @@ class LcdAnalyzer:
             if fr["state"]==0x10 and self.t_s0 is None:
                 self.t_s0=self.t; self.set("s0",OK,"",t=self.t)
                 out.append((OK,self.tr("достигнут S0","досягнуто S0","reached S0")))
-            if g["PLTRST#"]: 
+            if g["PLTRST#"]:
                 if self.stages["pltrst"][0] is None:
                     out.append((OK,self.tr("PLTRST# снят — x86 пошёл","PLTRST# знято — x86 пішов","PLTRST# released — x86 running")))
                 self.set("pltrst",OK,"",t=self.t)
+                # PLTRST# знято = APU вийшов зі скидання. Надійніше за POST (E292 губиться в пачці).
+                if self.t_s0 is not None and self.stages["apu"][0] is None:
+                    self.set("apu",OK,self.tr("APU стартовал (PLTRST#)","APU стартував (PLTRST#)","APU started (PLTRST#)"),t=self.t)
         lo,hi=fr["post80"],fr["post81"]
-        if (lo or hi):
+        if (lo or hi) and fr["event_id"]!=8:   # 8=DROP: lo/hi = лічильники втрат, не POST
             v,lvl,txt=self.decode_post(lo,hi)
             self.last_post=(v,txt); self.posts_seen+=1
             if self.t_s0 is not None and self.stages["apu"][0] is None:
@@ -1093,11 +1098,17 @@ class LcdAnalyzer:
             exp,cat=LCD_EXPECT[key]
             cur=self.levels.get(key) if have else None
             reached=self.sig_reached.get(key,False)
-            if cat=="ij":
-                st=INFO; note=self.tr("GPIO I/J — чтение ненадёжно (datasheet)",
-                                      "GPIO I/J — читання ненадійне (datasheet)",
-                                      "GPIO I/J — read unreliable (datasheet)")
-            elif cat=="info":
+            if cat=="batt":                       # SLP_S4#/GPI0: 0=АКБ є, 1=нема
+                label=self.tr("АКБ","АКБ","Battery"); st=INFO
+                note="" if cur is None else (self.tr("подключена","підключена","connected") if cur==0
+                                             else self.tr("не подключена","не підключена","absent"))
+            elif cat=="disp":                     # R_SYSPWROK/GPJ6: 0=екран є, 1=нема
+                label=self.tr("Экран","Екран","Display"); st=INFO
+                note="" if cur is None else (self.tr("подключён","підключений","connected") if cur==0
+                                             else self.tr("не подключён","не підключений","not connected"))
+            elif cat=="board":                    # VR_ON / RTC_RST — залежить від плати
+                st=INFO; note=self.tr("зависит от платы","залежить від плати","board-specific")
+            elif cat=="info":                     # ACIN#
                 st=INFO; note=self.tr("зависит от питания (не вердикт)",
                                       "залежить від живлення (не вердикт)",
                                       "depends on power source (not a verdict)")
@@ -1128,7 +1139,7 @@ class App:
     def __init__(self, root):
         self.root = root
         self.lang = "uk"
-        self.mode = "oled"            # oled (текст 115200) або lcd (двійкові кадри 19200)
+        self.mode = "oled"            # oled (текст) або lcd (двійкові кадри), обидва 115200
         self.an = Analyzer(self.lang)
         self.lcd_dec = None
         self.q = queue.Queue()
@@ -1351,7 +1362,7 @@ class App:
             self.cb_port.set(ports[0])
 
     def set_mode(self, mode):
-        """Перемкнути OLED (текст 115200) / LCD (двійкові кадри 19200)."""
+        """Перемкнути OLED (текст) / LCD (двійкові кадри v2.3). Обидва 115200."""
         if mode == self.mode:
             return
         if self.running:
@@ -1360,7 +1371,7 @@ class App:
         self.an = LcdAnalyzer(self.lang) if mode == "lcd" else Analyzer(self.lang)
         self.lcd_dec = LcdDecoder() if mode == "lcd" else None
         self.cb_mode.set("LCD" if mode == "lcd" else "OLED")
-        self.cb_baud.set("19200" if mode == "lcd" else "115200")
+        self.cb_baud.set("115200")   # LCD v2.3 і OLED — обидва 115200
         self.root.title(f"{APP_NAME} v{APP_VER} — Steam Deck {'LCD' if mode=='lcd' else 'OLED'} — {APP_COPY}")
         if mode == "lcd":
             self.bt_fw.pack(side="left", padx=(4, 0), after=self.bt_wire)
@@ -1566,8 +1577,9 @@ class App:
                 fact = "—" if cur is None else str(cur)
             mark = {OK: "✓", ERR: "✗ " + self.t("slow"), INFO: "?"}.get(st, "")
             shown = note if note else mark
+            exp_s = "—" if exp is None else str(exp)
             self.sigtree.insert("", "end", text=label,
-                                values=(str(exp), fact, shown), tags=(st,))
+                                values=(exp_s, fact, shown), tags=(st,))
 
 
     def open_file(self):
