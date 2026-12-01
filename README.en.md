@@ -2,7 +2,7 @@
 
 # Repair-Fix UART Analyzer
 
-**EC UART log analyzer for Steam Deck OLED: power sequence, BIOS POST codes, hang diagnostics**
+**EC UART log analyzer for Steam Deck OLED and LCD: power sequence, POST codes, power signals, comparison with a reference**
 
 [![Platform](https://img.shields.io/badge/platform-Windows-0a5cff)](#download)
 [![Python](https://img.shields.io/badge/python-3.8%2B-3776ab)](#run-from-source)
@@ -17,18 +17,20 @@
 
 ## What it is
 
-A tool for repair technicians. Hook a USB-UART adapter to the EC of a Steam Deck OLED board, apply power, and watch in real time where the board is in its start-up: power sequencer, PSP and memory training, BIOS, SteamOS boot. Every log line is decoded, stages are colour-coded, and if the board hangs you get a hint at the bottom: which step it stopped at and what the EC is probably waiting for.
+A tool for repair technicians. Hook a USB-UART adapter to the EC of a Steam Deck board, apply power, and watch in real time where the board is in its start-up: power sequencer, PSP and memory training, BIOS, SteamOS boot. Every log line is decoded, stages are colour-coded, and if the board hangs you get a hint at the bottom: which step it stopped at and what the EC is probably waiting for.
+
+Works with both models: **OLED** (EC ITE IT81302) is read directly — a text log at 115200; **LCD** (EC ITE IT5570) prints nothing over UART by default, so it needs a diagnostic EC firmware that emits a binary stream (see [LCD mode](#lcd-mode-it5570)). The OLED/LCD switch is at the top of the window.
 
 ## Features
 
-- COM port and baud selection, live reading or opening a saved `.txt` (you can drop a file onto the `.exe`).
+- Two modes: **OLED** (text log) and **LCD** (binary frames from the diagnostic firmware). The format is auto-detected when a file is opened.
+- COM port and baud selection, live reading or opening a saved log (`.txt` for OLED, `.bin` for LCD; you can drop a file onto the `.exe`).
 - EC power sequence decoding: G3 → S5 → S3 → S0, `P_Seq` steps, RSMRST, PLTRST.
-- POST code decoding: Insyde H2O (`0x02XX`) and AMD AGESA (`0xE0XX` ABL / memory, `0xA5XX` PSP, `0xA9XX` NBIO, `0xAFXX` FCH).
-- 20 start-up stages with time, expected time (from G3 → S5) and deviation Δ.
-- Hang detection: sequencer stalled, board stuck in S5/S3, no PLTRST after S0, BIOS stuck on one code, memory training error, EC reboot.
-- **LCD mode** (EC ITE IT5570) with diagnostic firmware: binary-stream parsing, a signal table with deviations, and firmware download straight from the app (see below).
-- "UART pinout" window with photos of the connection points.
-- Log saving; interface in Ukrainian, Russian and English.
+- POST code decoding (shared by OLED and LCD — same Van Gogh APU): Insyde H2O (`0x02XX`) and AMD AGESA (`0xE0XX` ABL / memory, `0xA5XX` PSP, `0xA9XX` NBIO, `0xAFXX` FCH).
+- Start-up stages with time, reference time and deviation Δ; hang detection: sequencer stalled, stuck in S5/S3, no PLTRST / POST after S0, BIOS stuck on one code, memory training error, EC reboot.
+- **Built-in reference** of a full boot to the OS (separate for OLED and LCD) and a **"Compare with reference"** button — shows the critical differences (where the board stops), not just timing.
+- **LCD:** a power-signal table (15 lines) with **battery** and **display-cable** presence, diagnostic firmware download straight from the app, pinout for both board revisions.
+- "UART pinout" window with photos of the connection points; log saving; interface in Ukrainian, Russian and English (remembered between launches).
 
 ## Colours
 
@@ -55,9 +57,10 @@ Use a **3.3 V** adapter (not 5 V), **115200, 8N1**. Connect UART and start captu
 
 ## LCD mode (IT5570)
 
-Steam Deck LCD prints nothing over UART by default, so it needs a **diagnostic EC firmware** that emits a binary stream at 115200 8N1. Switch to **LCD** mode at the top — the file format is also auto-detected (`.bin` with the `A5 5A` magic).
+Steam Deck LCD prints nothing over UART by default, so it needs a **diagnostic EC firmware** (v2.3) that emits a binary stream at **115200 8N1**. Switch to **LCD** mode at the top — the file format is also auto-detected (`.bin` with the `A5 5A` magic). Stage times are measured from sequencer start; a hang means "no POST for more than 60s after S0" (~16s of silence after S0 is normal — memory training).
 
-- **"Signals (levels)" table** on the right: for each of the 15 power lines — expected level, actual level, and what to check on a deviation. If a signal never reaches its expected level during the whole boot (e.g. `VR_ON`, `ALL_SYS_PWRGD`, `PLTRST#`), the row turns red and shows which rail to look at. The tail after a button-press shutdown and reset pulses do not count as deviations.
+- **"Signals (levels)" table** on the right: for each of the 15 power lines — expected level, actual level, and what to check. Reliable rails (`VDDQ_PWRGD`, `ALL_SYS_PWRGD`, `PCH_PWROK`, `PLTRST#`…) turn red if they don't come up after their stage. Two pins are decoded as hardware state: **Battery** (`GPI0`: present / absent) and **Display** (`GPJ6`: cable connected / absent). `ACIN#`, `VR_ON`, `RTC_RST` are display-only (depend on power/board), not a verdict.
+- **Built-in reference** of a full boot and a **"Compare with reference"** button: load a board's log and the app shows where it stops versus a known-good reference and which signals failed to assert. The **"Reference…"** button lets you drop in your own log.
 - **"LCD firmware…" button** opens the [`firmware/`](firmware/README.md) folder — both images (`default` for normal diagnosis, `full` for boards that never reach S0) can be downloaded straight from the app.
 - POST codes are shared with OLED (same Van Gogh APU). Both board revisions use the same EC and the same pinout; the TX point is ball **M1 / GPE6**.
 
