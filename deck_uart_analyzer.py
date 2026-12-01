@@ -34,7 +34,7 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.6.4"
+APP_VER = "1.6.5"
 APP_SITE = "https://repair-fix.in.ua"
 FW_URL = "https://github.com/Olarkal/Steam-Deck-UART-Analizer/tree/main/firmware"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
@@ -64,6 +64,7 @@ UI = {
         "hint": "Подсказка:",
         "wiring": "Распиновка UART", "wiring_title": "Распиновка UART Steam Deck",
         "firmware": "Прошивка LCD…",
+        "load_ref": "Эталон…", "tab_log": "Лог", "tab_ref": "Эталон", "ref_cleared": "Эталон сброшен",
         "signals_title": "Сигналы (уровни)", "col_exp": "Ожид.", "col_fact": "Факт", "col_note": "Что проверить",
         "wiring_text": "Точка «UART RX» на плате → вход RX адаптера USB-UART (EC передаёт, адаптер принимает).\nGND → GND адаптера. TX адаптера не подключать.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Сначала подключите и запустите запись, потом подавайте АКБ / зарядку.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не выводит. Лог получается только с диагностической прошивкой EC — двоичный поток на 115200 8N1. Точка TX на плате — «UART RX» (шарик M1 / GPE6), рядом с EC. GND → GND, адаптер 3,3 В, TX адаптера не подключать. Выберите режим LCD вверху. Обе ревизии платы — один EC, распиновка та же. Перед снятием лога: сохраните родной дамп SPI → прошейте диагностический образ → снимите лог → верните родной дамп.",
@@ -91,6 +92,7 @@ UI = {
         "hint": "Підказка:",
         "wiring": "Розпіновка UART", "wiring_title": "Розпіновка UART Steam Deck",
         "firmware": "Прошивка LCD…",
+        "load_ref": "Еталон…", "tab_log": "Лог", "tab_ref": "Еталон", "ref_cleared": "Еталон скинуто",
         "signals_title": "Сигнали (рівні)", "col_exp": "Очік.", "col_fact": "Факт", "col_note": "Що перевірити",
         "wiring_text": "Точка «UART RX» на платі → вхід RX адаптера USB-UART (EC передає, адаптер приймає).\nGND → GND адаптера. TX адаптера не підключати.\nАдаптер 3,3 В (не 5 В), 115200, 8N1. Спочатку підключіть і запустіть запис, потім подавайте АКБ / зарядку.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): штатно UART не виводить. Лог отримується лише з діагностичною прошивкою EC — двійковий потік на 115200 8N1. Точка TX на платі — «UART RX» (кулька M1 / GPE6), поруч з EC. GND → GND, адаптер 3,3 В, TX адаптера не підключати. Виберіть режим LCD вгорі. Обидві ревізії плати — один EC, розпіновка та сама. Перед зняттям логу: збережіть рідний дамп SPI → прошийте діагностичний образ → зніміть лог → поверніть рідний дамп.",
@@ -118,6 +120,7 @@ UI = {
         "hint": "Hint:",
         "wiring": "UART pinout", "wiring_title": "Steam Deck UART pinout",
         "firmware": "LCD firmware…",
+        "load_ref": "Reference…", "tab_log": "Log", "tab_ref": "Reference", "ref_cleared": "Reference cleared",
         "signals_title": "Signals (levels)", "col_exp": "Exp.", "col_fact": "Act.", "col_note": "What to check",
         "wiring_text": "Board point \u201cUART RX\u201d → RX input of the USB-UART adapter (EC transmits, adapter receives).\nGND → adapter GND. Do not connect adapter TX.\n3.3 V adapter (not 5 V), 115200, 8N1. Connect and start capture first, then apply battery / charger.",
         "lcd_note": "Steam Deck LCD (EC ITE IT5570): no UART by default. A log is only available with the diagnostic EC firmware — a binary stream at 115200 8N1. Board TX point is \"UART RX\" (ball M1 / GPE6) next to the EC. GND → GND, 3.3 V adapter, do not connect adapter TX. Select LCD mode at the top. Both board revisions share the same EC and pinout. Before capturing: save the stock SPI dump → flash the diagnostic image → capture → flash the stock dump back.",
@@ -1138,9 +1141,13 @@ BG = "#0e1116"
 class App:
     def __init__(self, root):
         self.root = root
-        self.lang = "uk"
+        self.cfg = self._cfg_load()
+        self.lang = self.cfg.get("lang", "uk")
         self.mode = "oled"            # oled (текст) або lcd (двійкові кадри), обидва 115200
         self.an = Analyzer(self.lang)
+        self.ref_an = None            # аналізатор еталонного лога (для порівняння)
+        self.ref_name = None
+        self.ref_blob = None
         self.lcd_dec = None
         self.q = queue.Queue()
         self.ser = None
@@ -1164,9 +1171,49 @@ class App:
         self.root.after(50, self.poll)
         self.root.after(500, self.tick)
 
+    # ------------------------------------------------------------ налаштування
+    @staticmethod
+    def _cfg_path():
+        return os.path.join(os.path.expanduser("~"), ".repairfix_uart.json")
+
+    def _cfg_load(self):
+        try:
+            import json
+            with open(self._cfg_path(), encoding="utf-8") as f:
+                d = json.load(f)
+                return d if isinstance(d, dict) else {}
+        except Exception:
+            return {}
+
+    def _cfg_save(self, **kv):
+        try:
+            import json
+            self.cfg.update(kv)
+            with open(self._cfg_path(), "w", encoding="utf-8") as f:
+                json.dump(self.cfg, f)
+        except Exception:
+            pass
+
     # ------------------------------------------------------------ побудова UI
     def t(self, k):
         return UI[self.lang][k]
+
+    def _build_logtext(self, parent):
+        """Текстова панель лога (у вкладці): Text + скроли + теги кольорів."""
+        fr = ttk.Frame(parent)
+        t = tk.Text(fr, bg=BG, fg="#d6dbe1", insertbackground="#fff", wrap="none",
+                    font=("Consolas", 10), undo=False)
+        ys = ttk.Scrollbar(fr, orient="vertical", command=t.yview)
+        xs = ttk.Scrollbar(fr, orient="horizontal", command=t.xview)
+        t.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
+        t.grid(row=0, column=0, sticky="nsew"); ys.grid(row=0, column=1, sticky="ns"); xs.grid(row=1, column=0, sticky="ew")
+        fr.rowconfigure(0, weight=1); fr.columnconfigure(0, weight=1)
+        for k, c in COL.items():
+            t.tag_configure(k, foreground=c)
+            t.tag_configure(k + "_d", foreground=c, font=("Segoe UI", 9, "italic"))
+        t.tag_configure("ts", foreground="#5b6470")
+        t.configure(state="disabled")
+        return t
 
     def build(self):
         st = ttk.Style()
@@ -1196,10 +1243,12 @@ class App:
             self.bt_fw.pack(side="left", padx=(4, 0))
         ttk.Separator(top, orient="vertical").pack(side="left", fill="y", padx=10)
         self.bt_open = ttk.Button(top, command=self.open_file); self.bt_open.pack(side="left")
-        self.bt_save = ttk.Button(top, command=self.save_file); self.bt_save.pack(side="left", padx=4)
-        self.bt_clear = ttk.Button(top, command=self.clear); self.bt_clear.pack(side="left")
+        self.bt_eta = ttk.Button(top, command=self.load_reference); self.bt_eta.pack(side="left", padx=4)
+        self.bt_save = ttk.Button(top, command=self.save_file); self.bt_save.pack(side="left")
+        self.bt_clear = ttk.Button(top, command=self.clear); self.bt_clear.pack(side="left", padx=4)
         self.cb_lang = ttk.Combobox(top, width=4, state="readonly", values=["UA", "RU", "EN"])
-        self.cb_lang.set("UA"); self.cb_lang.pack(side="right")
+        self.cb_lang.set({"ru": "RU", "en": "EN"}.get(self.lang, "UA"))   # відновлена мова
+        self.cb_lang.pack(side="right")
         self.cb_lang.bind("<<ComboboxSelected>>", self.change_lang)
         self.lb_lang = ttk.Label(top); self.lb_lang.pack(side="right", padx=4)
 
@@ -1210,18 +1259,12 @@ class App:
         pw.pack(fill="both", expand=True, padx=8, pady=(4, 0))
 
         left = ttk.Frame(pw)
-        self.txt = tk.Text(left, bg=BG, fg="#d6dbe1", insertbackground="#fff", wrap="none",
-                           font=("Consolas", 10), undo=False)
-        ys = ttk.Scrollbar(left, orient="vertical", command=self.txt.yview)
-        xs = ttk.Scrollbar(left, orient="horizontal", command=self.txt.xview)
-        self.txt.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
-        self.txt.grid(row=0, column=0, sticky="nsew"); ys.grid(row=0, column=1, sticky="ns"); xs.grid(row=1, column=0, sticky="ew")
-        left.rowconfigure(0, weight=1); left.columnconfigure(0, weight=1)
-        for k, c in COL.items():
-            self.txt.tag_configure(k, foreground=c)
-            self.txt.tag_configure(k + "_d", foreground=c, font=("Segoe UI", 9, "italic"))
-        self.txt.tag_configure("ts", foreground="#5b6470")
-        self.txt.configure(state="disabled")
+        self.lognb = ttk.Notebook(left)
+        self.lognb.pack(fill="both", expand=True)
+        self.txt = self._build_logtext(self.lognb)     # поточний лог
+        self.lognb.add(self.txt.master, text="Лог")
+        self.rtxt = self._build_logtext(self.lognb)    # еталонний лог
+        self.lognb.add(self.rtxt.master, text="Еталон")
         pw.add(left, weight=3)
 
         right = ttk.Frame(pw)
@@ -1278,14 +1321,22 @@ class App:
         self.sigtree.heading("note", text=self.t("col_note"))
         self.bt_conn.configure(text=self.t("disconnect") if self.running else self.t("connect"))
         self.bt_open.configure(text=self.t("open")); self.bt_save.configure(text=self.t("save"))
+        self.bt_eta.configure(text=self.t("load_ref"))
         self.bt_clear.configure(text=self.t("clear")); self.lb_lang.configure(text=self.t("lang"))
+        self.lognb.tab(0, text=self.t("tab_log"))
+        self.lognb.tab(1, text=(self.ref_name or self.t("tab_ref")))
         self.tree.heading("#0", text=self.t("stage")); self.tree.heading("st", text=self.t("status"))
-        self.tree.heading("t", text=self.t("time")); self.tree.heading("ref", text=self.t("ref")); self.tree.heading("dev", text=self.t("dev"))
+        self.tree.heading("t", text=self.t("time"))
+        self.tree.heading("ref", text=(self.t("tab_ref") if self.ref_an else self.t("ref")))
+        self.tree.heading("dev", text=self.t("dev"))
         self.render_stages()
 
     def change_lang(self, _=None):
         self.lang = {"RU": "ru", "EN": "en"}.get(self.cb_lang.get(), "uk")
         self.an.lang = self.lang
+        self._cfg_save(lang=self.lang)                  # запам'ятати мову між запусками
+        if getattr(self, "ref_blob", None):             # перерозбір еталона новою мовою
+            self._render_ref()
         self.apply_lang()
         if self.running:
             return
@@ -1302,6 +1353,54 @@ class App:
             for ln in lines:
                 self.add_line(ln, live=False)
             self.finish_file()
+
+    def load_reference(self):
+        """Завантажити еталонний лог для порівняння (вкладка «Еталон» + колонки етапів)."""
+        import tkinter.filedialog as fd
+        path = fd.askopenfilename(title=self.t("load_ref"),
+                                  filetypes=[("Logs", "*.bin *.txt *.log"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            blob = open(path, "rb").read()
+        except Exception:
+            return
+        self.ref_blob = blob
+        self.ref_name = os.path.basename(path)
+        self._render_ref()
+        self.lognb.tab(1, text=self.ref_name)
+        self.lognb.select(1)
+        self.status.configure(text=self.t("tab_ref") + ": " + self.ref_name)
+        self.apply_lang()
+
+    def _render_ref(self):
+        """Розібрати збережений еталонний лог у вкладку «Еталон» поточною мовою."""
+        blob = getattr(self, "ref_blob", None)
+        if not blob:
+            return
+        is_lcd = (b"\xa5\x5a\x02" in blob[:512]) or (b"\xa5\x5a\x01" in blob[:512])
+        self.rtxt.configure(state="normal"); self.rtxt.delete("1.0", "end")
+        if is_lcd:
+            ra = LcdAnalyzer(self.lang)
+            for fr in LcdDecoder().feed(blob):
+                lvl, dec, label = ra.feed_frame(fr)
+                self.rtxt.insert("end", f"[{fr['ms']/1000:8.3f}] {label}", lvl)
+                if dec:
+                    self.rtxt.insert("end", "   ← " + dec, lvl + "_d")
+                self.rtxt.insert("end", "\n")
+            ra.check_hang(0, final=True)
+        else:
+            ra = Analyzer(self.lang)
+            for ln in blob.decode("utf-8", "replace").splitlines():
+                if not ln.strip():
+                    continue
+                lvl, dec = ra.feed(ln)
+                self.rtxt.insert("end", ln, lvl)
+                if dec:
+                    self.rtxt.insert("end", "   ← " + dec, lvl + "_d")
+                self.rtxt.insert("end", "\n")
+        self.rtxt.configure(state="disabled")
+        self.ref_an = ra
 
     # ------------------------------------------------------------ схема підключення
     def _scroll_body(self, parent):
@@ -1525,6 +1624,8 @@ class App:
     def render_stages(self):
         self.tree.delete(*self.tree.get_children())
         tm = self.an.timing()
+        # порівняння з еталонним логом (той самий тип аналізатора)
+        rtm = self.ref_an.timing() if (self.ref_an is not None and type(self.ref_an) is type(self.an)) else None
         maxlines = 1
         for s in self.an.STAGES:
             key, ru, uk, en = s[0], s[1], s[2], s[3]
@@ -1540,13 +1641,22 @@ class App:
             if bad:
                 tag = WARN
                 st = f"{st} · {self.t('slow')} {dev:+.2f} {self.t('sec')}"
+            # колонки «еталон» і «Δ»: від завантаженого лога, якщо він є, інакше вбудований еталон
+            if rtm is not None:
+                rtv = rtm.get(key)
+                r_meas = rtv[1] if (rtv and len(rtv) == 4) else (self.ref_an.stages[key][2] if key in self.ref_an.stages else None)
+                ref_val = r_meas
+                dev_val = (meas - r_meas) if (meas is not None and r_meas is not None) else None
+            else:
+                ref_val = exp
+                dev_val = dev
             st, n = self._wrap_cell(st, 40)       # довгий «Стан» переноситься на наступний рядок
             maxlines = max(maxlines, n)
             self.tree.insert("", "end", text=name, values=(
                 st,
                 f"{meas:.3f}" if (meas is not None and lvl) else "",
-                f"{exp:.2f}" if exp is not None else "",
-                f"{dev:+.3f}" if dev is not None else ""), tags=(tag,))
+                f"{ref_val:.2f}" if ref_val is not None else "",
+                f"{dev_val:+.3f}" if dev_val is not None else ""), tags=(tag,))
         ttk.Style().configure("Stage.Treeview", rowheight=24 if maxlines == 1 else 18 * maxlines + 8)
         v = self.an.verdict()
         msg = {OK: "verdict_ok", WARN: "verdict_warn", ERR: "verdict_err", INFO: "verdict_run"}[v]
