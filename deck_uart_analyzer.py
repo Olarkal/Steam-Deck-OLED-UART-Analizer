@@ -34,7 +34,7 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.6.2"
+APP_VER = "1.6.3"
 APP_SITE = "https://repair-fix.in.ua"
 FW_URL = "https://github.com/Olarkal/Steam-Deck-UART-Analizer/tree/main/firmware"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
@@ -795,46 +795,63 @@ LCD_SIGNALS=[("ACIN#",1,0,True),("VDDQ_PWRGD",4,1,False),("NBSWON#",1,3,True),("
 ("SLP_S3#",6,6,True),("RUN_ON",7,0,False),("S5_ON",6,2,False),("R_SYSPWROK",9,6,False),
 ("VR_ON",8,3,False),("EC_RTC_RST",8,5,False),("ALL_SYS_PWRGD",8,4,False),("SLP_S4#",8,0,True),
 ("R_RSMRST#_EC",2,3,True),("PLTRST#",3,4,True),("R_PCH_PWROK",3,5,False)]
-LCD_EVENTS={1:"BOOT",2:"STATE_BEGIN",5:"STATE_COMMIT",6:"POST_CHANGED",7:"STEP_ADVANCE"}
+LCD_EVENTS={1:"BOOT",2:"STATE_BEGIN",5:"STATE_COMMIT",6:"POST_CHANGED",7:"STEP_ADVANCE",8:"POST"}
+# очікувана довжина кадру за типом події (0x17=повний, 0x08=компактний) — для валідації
+LCD_EVENT_LEN={1:0x17,2:0x17,5:0x17,7:0x17,6:0x08,8:0x08}
 
-# (key, ru, uk, en, expected_sec, tol)  -- еталон зі SSD (README р.0)
+# (key, ru, uk, en, expected_sec, tol)
+# expected_sec — ЕТАЛОН від старту секвенсора (перший state 0x50: подача живлення/автостарт
+# без АКБ або кнопка), з лога робочої плати на патченій прошивці (M11900/F7A0133).
+# tol скрізь None: час залежить від стану BIOS/NVRAM (чиста NVRAM → 2–3 проходи тренування,
+# довша тиша — норма). Час показуємо як орієнтир, але НЕ вважаємо відхиленням.
+# Єдиний часовий критерій несправності — «немає POST довше 60 с після S0» (нижче).
 LCD_STAGES=[
  ("ec",     "Старт EC",                "Старт EC",                 "EC start",            None, None),
  ("seq",    "Секвенсор питания (50)",  "Секвенсор живлення (50)",  "Power sequencer (50)",None,None),
- ("s5",     "S5_ON дежурные шины",     "S5_ON чергові шини",       "S5_ON standby rails", None,None),
- ("s0",     "S0 (state 10)",           "S0 (стан 10)",             "S0 (state 10)",       14.4, 3.0),
- ("apu",    "APU стартовал (POST)",    "APU стартував (POST)",     "APU started (POST)",  46.8, 6.0),
- ("pltrst", "PLTRST# снят",            "PLTRST# знято",            "PLTRST# released",    47.5, 6.0),
- ("mem",    "Тренировка памяти (ABL)", "Тренування пам'яті (ABL)", "Memory training (ABL)",None,None),
- ("bios",   "BIOS (Insyde)",           "BIOS (Insyde)",            "BIOS (Insyde)",       78.4, None),
- ("logo",   "Логотип",                 "Логотип",                  "Logo",                82.9, None),
- ("bootldr","Загрузчик (02FB)",        "Завантажувач (02FB)",      "Bootloader (02FB)",   84.2, None),
- ("os",     "ОС (ACPI enable)",        "ОС (ACPI enable)",         "OS (ACPI enable)",    86.4, None),
+ ("s5",     "S5_ON дежурные шины",     "S5_ON чергові шини",       "S5_ON standby rails", 1.1, None),
+ ("s0",     "S0 (state 10)",           "S0 (стан 10)",             "S0 (state 10)",       1.5, None),
+ ("apu",    "APU стартовал (POST E292)","APU стартував (POST E292)","APU started (POST E292)",16.3,None),
+ ("pltrst", "PLTRST# снят",            "PLTRST# знято",            "PLTRST# released",    17.1, None),
+ ("mem",    "Тренировка памяти",       "Тренування пам'яті",       "Memory training",     16.3, None),
+ ("bios",   "BIOS (Insyde)",           "BIOS (Insyde)",            "BIOS (Insyde)",       30.2, None),
+ ("logo",   "Логотип (0217/021D)",     "Логотип (0217/021D)",      "Logo (0217/021D)",    34.2, None),
+ ("bootldr","Загрузчик (02FB)",        "Завантажувач (02FB)",      "Bootloader (02FB)",   34.6, None),
+ ("os",     "ОС (ACPI, 02A7)",         "ОС (ACPI, 02A7)",          "OS (ACPI, 02A7)",     37.3, None),
 ]
 LCD_KEYS=[s[0] for s in LCD_STAGES]
-LCD_PSP_TIMEOUT=45.0   # нет POST после S0 — норма до ~45 с
+LCD_PSP_TIMEOUT=60.0   # несправність — лише якщо немає POST довше 60 с після S0
 
 # Еталонні рівні робочої плати під час запуску (виведено з робочого лога).
 # Семантика «Факт»: чи сигнал ХОЧ РАЗ досяг очікуваного рівня за весь запуск
 # (хвіст після вимкнення кнопкою та імпульси скидання ігноруються).
-# expected: 1 або 0.  suspect=True — бітова позиція в трасі ще не підтверджена
-# (на завідомо робочій платі рівень не досягається → мапу біта треба звірити з monitor.html).
+# expected: 1 або 0.  Третє поле — категорія:
+#   "chk"  — надійний сигнал: якщо не досяг expected → відхилення (червоне).
+#   "ij"   — GPIO групи I/J: за даташитом IT5570 читання піна в alt-function може бути
+#            недостовірним (power_gpio_map.json, mirror_caveat). Показуємо рівень, НЕ краснимо.
+#   "info" — ACIN#: з підключеною зарядкою скаче 1/0, для вердикту непридатний (звірити сигнал).
 LCD_EXPECT = {
- "ACIN#":        (0, False),
- "VDDQ_PWRGD":   (1, False),
- "NBSWON#":      (1, False),
- "SUS_ON":       (1, False),
- "SLP_S3#":      (1, False),
- "RUN_ON":       (1, False),
- "S5_ON":        (1, False),
- "R_SYSPWROK":   (1, True),   # на робочій платі не піднявся — звірити біт
- "VR_ON":        (1, False),
- "EC_RTC_RST":   (1, False),
- "ALL_SYS_PWRGD":(1, False),
- "SLP_S4#":      (1, True),   # на робочій платі не піднявся — звірити біт
- "R_RSMRST#_EC": (1, False),
- "PLTRST#":      (1, False),
- "R_PCH_PWROK":  (1, False),
+ "ACIN#":        (0, "info"),
+ "VDDQ_PWRGD":   (1, "chk"),
+ "NBSWON#":      (1, "chk"),
+ "SUS_ON":       (1, "chk"),
+ "SLP_S3#":      (1, "chk"),
+ "RUN_ON":       (1, "chk"),
+ "S5_ON":        (1, "chk"),
+ "R_SYSPWROK":   (1, "ij"),
+ "VR_ON":        (1, "ij"),
+ "EC_RTC_RST":   (1, "ij"),
+ "ALL_SYS_PWRGD":(1, "ij"),
+ "SLP_S4#":      (1, "ij"),
+ "R_RSMRST#_EC": (1, "chk"),
+ "PLTRST#":      (1, "chk"),
+ "R_PCH_PWROK":  (1, "chk"),
+}
+# Етап, до якого сигнал мусить піднятися. Відхилення (червоне) показуємо лише
+# якщо цей етап РЕАЛЬНО пройдено (OK) — інакше «ще рано» (короткий лог не вирок).
+# Ранні рейли → до S0; PLTRST# → лише коли APU реально видав POST.
+LCD_SIG_GATE = {
+ "VDDQ_PWRGD":"s0","NBSWON#":"s0","SUS_ON":"s0","SLP_S3#":"s0","RUN_ON":"s0",
+ "S5_ON":"s5","R_RSMRST#_EC":"s0","R_PCH_PWROK":"s0","PLTRST#":"apu",
 }
 # Що перевіряти, коли сигнал не вийшов на очікуваний рівень  (ru, uk, en)
 LCD_SIG_CHECK = {
@@ -901,7 +918,9 @@ class LcdDecoder:
                 if L in (8,0x17):
                     fr=b[i:i+total]; x=0
                     for v in fr[2:4+L]: x^=v
-                    if x==fr[4+L]:
+                    # XOR + довжина мусить відповідати типу події (інакше це огризок)
+                    exp_len=LCD_EVENT_LEN.get(fr[5])
+                    if x==fr[4+L] and (exp_len is None or exp_len==L):
                         out.append(self._parse2(fr)); i+=total; continue
                 i+=1
             elif b[i]==0xA5 and b[i+1]==0x5A and b[i+2]==0x01:
@@ -913,6 +932,12 @@ class LcdDecoder:
                 i+=1
             else: i+=1
         del self.buf[:i]
+        # огризок: якщо наступний кадр має той самий seq — перший відкидаємо
+        # (лише v2, де seq реальний; у v1 len==16 і seq завжди 0 — не чіпаємо)
+        if len(out)>1:
+            out=[f for k,f in enumerate(out)
+                 if k==len(out)-1 or f.get("len")==16
+                 or f.get("seq")!=out[k+1].get("seq")]
         return out
     @staticmethod
     def _parse2(fr):
@@ -948,7 +973,7 @@ class LcdAnalyzer:
     def __init__(self,lang="uk"): self.lang=lang; self.reset()
     def reset(self):
         self.stages={k:[None,"",None] for k in LCD_KEYS}
-        self.t=0.0; self.t_s0=None; self.last_post=None
+        self.t=0.0; self.t_s0=None; self.t_seq=None; self.last_post=None
         self.state=None; self.step=None; self.events=[]; self.posts_seen=0
         self.levels=None
         # для кожного сигналу: чи досяг він очікуваного рівня хоч раз за запуск
@@ -980,7 +1005,9 @@ class LcdAnalyzer:
             g=sig_levels(fr["gpio"]); self.levels=g
             for n,(exp,_sus) in LCD_EXPECT.items():
                 if g.get(n)==exp: self.sig_reached[n]=True
-            if fr["state"]==0x50: self.set("seq",OK,self.tr("идёт","йде","running"))
+            if fr["state"]==0x50:
+                if self.t_seq is None: self.t_seq=self.t   # старт секвенсора = база часу
+                self.set("seq",OK,self.tr("идёт","йде","running"))
             if g["S5_ON"]: self.set("s5",OK)
             if fr["state"]==0x10 and self.t_s0 is None:
                 self.t_s0=self.t; self.set("s0",OK,"",t=self.t)
@@ -1008,24 +1035,41 @@ class LcdAnalyzer:
         label=f"{fr['event']} st={fr['state']:02X} sp={fr['step']:02X}" if fr["state"] is not None else f"{fr['event']} POST={hi:02X}{lo:02X}"
         return lvl," · ".join(x[1] for x in out if x[1]), label
     def timing(self):
+        # Час рахуємо від старту секвенсора (t_seq). tol скрізь None → ніколи не червоним.
         res={}
         for key,ru,uk,en,exp,tol in LCD_STAGES:
             lvl,_,t=self.stages[key]
-            dev=(t-exp) if (exp is not None and t is not None and lvl==OK) else None
-            res[key]=(exp,dev,bool(tol and dev is not None and abs(dev)>tol))
+            if key=="ec":
+                meas=None
+            elif t is not None and self.t_seq is not None:
+                meas=t-self.t_seq
+            else:
+                meas=t
+            dev=(meas-exp) if (exp is not None and meas is not None and lvl==OK) else None
+            res[key]=(exp,meas,dev,bool(tol and dev is not None and abs(dev)>tol))
         return res
     def check_hang(self,elapsed,final=False):
-        lvl=WARN if final else ERR
+        # Несправність — лише якщо немає POST довше 60 с ПІСЛЯ S0 (тиша до ~16 с — норма).
         tail=self.tr("лог обрывается","лог обривається","log ends") if final else self.tr("нет новых кадров","немає нових кадрів","no new frames")
-        if self.state==0x50 and self.t_s0 is None and (final or elapsed>LCD_PSP_TIMEOUT):
+        after_s0=(self.t-self.t_s0) if (self.t is not None and self.t_s0 is not None) else 0.0
+        past=max(after_s0,elapsed)>LCD_PSP_TIMEOUT
+        if self.state==0x50 and self.t_s0 is None and (past or (final and elapsed>LCD_PSP_TIMEOUT)):
+            lvl=WARN if final else ERR
             txt=self.tr(f"секвенсор встал на шаге {self.step:02X}",f"секвенсор зупинився на кроці {self.step:02X}",f"sequencer stuck at step {self.step:02X}")
             self.set("s0",lvl,txt,force=True); return lvl,f"{tail}: {txt}"
-        if self.t_s0 is not None and self.stages["apu"][0] is None and (final or elapsed>LCD_PSP_TIMEOUT):
-            txt=self.tr("APU не стартует: PSP / память / SPI-BIOS",
-                        "APU не стартує: PSP / пам'ять / SPI-BIOS",
-                        "APU not starting: PSP / memory / SPI-BIOS")
-            self.set("apu",lvl,txt,force=True); return lvl,f"{tail}: {txt}"
-        if self.stages["apu"][0]==OK and self.stages["os"][0] is None and (final or elapsed>30):
+        if self.t_s0 is not None and self.stages["apu"][0] is None:
+            if past:
+                txt=self.tr("APU не стартует: PSP / память / SPI-BIOS",
+                            "APU не стартує: PSP / пам'ять / SPI-BIOS",
+                            "APU not starting: PSP / memory / SPI-BIOS")
+                self.set("apu",ERR,txt,force=True); return ERR,f"{tail}: {txt}"
+            if final:
+                txt=self.tr(f"лог короткий ({after_s0:.0f} с после S0): рабочая плата молчит до ~16 с, снимите ≥60 с",
+                            f"лог короткий ({after_s0:.0f} с після S0): робоча плата мовчить до ~16 с, зніміть ≥60 с",
+                            f"log too short ({after_s0:.0f}s after S0): good board silent until ~16s, capture >=60s")
+                self.set("apu",INFO,txt,force=True); return INFO,f"{tail}: {txt}"
+        if self.stages["apu"][0]==OK and self.stages["os"][0] is None and (past or (final and after_s0>LCD_PSP_TIMEOUT)):
+            lvl=WARN if final else ERR
             last=f"0x{self.last_post[0]:04X}" if self.last_post else "—"
             txt=self.tr(f"BIOS встал на коде {last}",f"BIOS зупинився на коді {last}",f"BIOS stopped at {last}")
             for k in ("mem","bios","logo","bootldr","os"):
@@ -1046,17 +1090,28 @@ class LcdAnalyzer:
         i={"ru":0,"uk":1,"en":2}[self.lang]
         rows=[]; have=self.levels is not None
         for key,label in LCD_SIG_DISPLAY:
-            exp,suspect=LCD_EXPECT[key]
+            exp,cat=LCD_EXPECT[key]
             cur=self.levels.get(key) if have else None
             reached=self.sig_reached.get(key,False)
-            if suspect:
-                st=INFO; note=self.tr("біт не підтверджено","біт не підтверджено","bit unverified")
+            if cat=="ij":
+                st=INFO; note=self.tr("GPIO I/J — чтение ненадёжно (datasheet)",
+                                      "GPIO I/J — читання ненадійне (datasheet)",
+                                      "GPIO I/J — read unreliable (datasheet)")
+            elif cat=="info":
+                st=INFO; note=self.tr("зависит от питания (не вердикт)",
+                                      "залежить від живлення (не вердикт)",
+                                      "depends on power source (not a verdict)")
             elif not have:
                 st=INFO; note=""
             elif reached:
                 st=OK; note=""
             else:
-                st=ERR; note=LCD_SIG_CHECK[key][i]
+                gate=LCD_SIG_GATE.get(key)
+                gate_ok=(gate is None) or (self.stages.get(gate,[None])[0]==OK)
+                if gate_ok:
+                    st=ERR; note=LCD_SIG_CHECK[key][i]
+                else:
+                    st=INFO; note=self.tr("ещё рано / нет данных","ще рано / немає даних","not yet / no data")
             rows.append((label,exp,cur,st,note))
         return rows
 
@@ -1159,7 +1214,9 @@ class App:
         pw.add(left, weight=3)
 
         right = ttk.Frame(pw)
-        self.tree = ttk.Treeview(right, columns=("st", "t", "ref", "dev"), show="tree headings", height=11, style="Stage.Treeview")
+        # таблиця етапів + вертикальна прокрутка
+        self.tree_wrap = ttk.Frame(right)
+        self.tree = ttk.Treeview(self.tree_wrap, columns=("st", "t", "ref", "dev"), show="tree headings", height=11, style="Stage.Treeview")
         self.tree.column("#0", width=205, stretch=False)
         self.tree.column("st", width=250, stretch=True)
         self.tree.column("t", width=70, anchor="e", stretch=False)
@@ -1167,16 +1224,23 @@ class App:
         self.tree.column("dev", width=60, anchor="e", stretch=False)
         for k, c in COL.items():
             self.tree.tag_configure(k, background={OK: "#d8f5e3", WARN: "#fff3c4", ERR: "#ffd9d9", INFO: "#e6eefc", PLAIN: "#f2f3f5"}[k])
+        self.tree_sb = ttk.Scrollbar(self.tree_wrap, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=self.tree_sb.set)
+        self.tree.pack(side="left", fill="both", expand=True); self.tree_sb.pack(side="right", fill="y")
 
-        # таблиця рівнів сигналів: очікується / факт / що перевірити (лише LCD)
+        # таблиця рівнів сигналів: очікується / факт / що перевірити (лише LCD) + прокрутка
         self.sig_head = tk.Label(right, anchor="w", font=("Segoe UI", 10, "bold"), fg="#111")
-        self.sigtree = ttk.Treeview(right, columns=("exp", "fact", "note"), show="tree headings", height=15)
+        self.sig_wrap = ttk.Frame(right)
+        self.sigtree = ttk.Treeview(self.sig_wrap, columns=("exp", "fact", "note"), show="tree headings", height=15)
         self.sigtree.column("#0", width=150, stretch=False)
         self.sigtree.column("exp", width=70, anchor="center", stretch=False)
         self.sigtree.column("fact", width=60, anchor="center", stretch=False)
         self.sigtree.column("note", width=270, stretch=True)
         for k, c in COL.items():
             self.sigtree.tag_configure(k, background={OK: "#d8f5e3", WARN: "#fff3c4", ERR: "#ffd9d9", INFO: "#eef2f7", PLAIN: "#f2f3f5"}[k])
+        self.sig_sb = ttk.Scrollbar(self.sig_wrap, orient="vertical", command=self.sigtree.yview)
+        self.sigtree.configure(yscrollcommand=self.sig_sb.set)
+        self.sigtree.pack(side="left", fill="both", expand=True); self.sig_sb.pack(side="right", fill="y")
         self._layout_right()
         pw.add(right, weight=3)
 
@@ -1306,14 +1370,15 @@ class App:
         self.clear()
 
     def _layout_right(self):
-        """OLED — таблиця етапів на всю висоту; LCD — 11 етапів + таблиця сигналів знизу."""
-        self.tree.pack_forget(); self.sig_head.pack_forget(); self.sigtree.pack_forget()
+        """OLED — таблиця етапів на всю висоту; LCD — 11 етапів + таблиця сигналів знизу.
+        Обидві таблиці з вертикальною прокруткою, коли рядки не вміщаються."""
+        self.tree_wrap.pack_forget(); self.sig_head.pack_forget(); self.sig_wrap.pack_forget()
         if self.mode == "lcd":
-            self.tree.pack(fill="x")
+            self.tree_wrap.pack(fill="x")
             self.sig_head.pack(fill="x", pady=(6, 0))
-            self.sigtree.pack(fill="both", expand=True)
+            self.sig_wrap.pack(fill="both", expand=True)
         else:
-            self.tree.pack(fill="both", expand=True)
+            self.tree_wrap.pack(fill="both", expand=True)
 
     def on_mode(self, _=None):
         self.set_mode("lcd" if self.cb_mode.get() == "LCD" else "oled")
@@ -1453,7 +1518,11 @@ class App:
         for s in self.an.STAGES:
             key, ru, uk, en = s[0], s[1], s[2], s[3]
             lvl, text, t = self.an.stages[key]
-            exp, dev, bad = tm[key]
+            tv = tm[key]
+            if len(tv) == 4:
+                exp, meas, dev, bad = tv          # LCD: час від старту секвенсора
+            else:
+                exp, dev, bad = tv; meas = t      # OLED
             name = {"ru": ru, "uk": uk, "en": en}[self.lang]
             st = text or {OK: "OK", WARN: self.t("not_seen"), ERR: "!"}.get(lvl, self.t("wait"))
             tag = lvl or PLAIN
@@ -1464,7 +1533,7 @@ class App:
             maxlines = max(maxlines, n)
             self.tree.insert("", "end", text=name, values=(
                 st,
-                f"{t:.3f}" if (t is not None and lvl) else "",
+                f"{meas:.3f}" if (meas is not None and lvl) else "",
                 f"{exp:.2f}" if exp is not None else "",
                 f"{dev:+.3f}" if dev is not None else ""), tags=(tag,))
         ttk.Style().configure("Stage.Treeview", rowheight=24 if maxlines == 1 else 18 * maxlines + 8)
