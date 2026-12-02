@@ -34,7 +34,7 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.6.8"
+APP_VER = "1.6.9"
 APP_SITE = "https://repair-fix.in.ua"
 FW_URL = "https://github.com/Olarkal/Steam-Deck-UART-Analizer/tree/main/firmware"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
@@ -497,6 +497,9 @@ class Analyzer:
         self._last_bat = None
         self.nlines = 0
         self.hb_idle = 0           # heartbeat-рядків поспіль (замінник часу тиші у файлі)
+        self.t_wall = None         # час від першого рядка (жива/збережена мітка «@сек»), якщо є
+        self.t_wall_event = None   # те саме для останнього НЕ-heartbeat рядка
+        self.t_s0_wall = None      # мітка часу на момент входу в S0
         self.events = []           # (рівень, текст) — для підказки
 
     def tr(self, ru, uk, en=None):
@@ -536,8 +539,10 @@ class Analyzer:
             return v, PLAIN, mod + self.tr(": код не расшифрован", ": код не розшифровано", ": code not decoded")
         return v, PLAIN, self.tr("код не расшифрован", "код не розшифровано", "code not decoded")
 
-    def feed(self, line):
+    def feed(self, line, wt=None):
         line = line.rstrip("\r\n")
+        if wt is not None:
+            self.t_wall = wt
         m = self.TS.search(line)
         if m:
             try:
@@ -554,6 +559,8 @@ class Analyzer:
             self.hb_idle = getattr(self, "hb_idle", 0) + 1
         elif s.strip():
             self.hb_idle = 0
+            if wt is not None:
+                self.t_wall_event = wt
 
         self.nlines = getattr(self, "nlines", 0) + 1
         if any(ord(c) > 126 for c in s) and self.nlines <= 2:
@@ -656,7 +663,7 @@ class Analyzer:
             elif st == "S3":
                 self.set("s3", OK); self.phase = None; self.state = "S3"
             elif st == "S0":
-                self.set("s0", OK); self.phase = None; self.state = "S0"; self.t_s0 = self.t
+                self.set("s0", OK); self.phase = None; self.state = "S0"; self.t_s0 = self.t; self.t_s0_wall = self.t_wall
             elif st in ("S5->G3", "G3") and self.stages["s0"][0] is not None:
                 self.state = "G3"
                 out.append((WARN, self.tr("система выключилась (→ G3)", "система вимкнулася (→ G3)", "system powered off (→ G3)")))
@@ -768,10 +775,17 @@ class Analyzer:
             return lvl_hang, f"{tail}: {txt}"
         if self.state == "S0" and self.t_vw is None:
             after_s0 = (self.t - self.t_s0) if (self.t is not None and self.t_s0 is not None) else 0.0
+            # мітка часу «@сек» дає реальний відлік і на heartbeat-рядках без таймера EC
+            if self.t_wall is not None and self.t_s0_wall is not None:
+                after_s0 = max(after_s0, self.t_wall - self.t_s0_wall)
             past = after_s0 > LIVE_PSP_TIMEOUT or enough(LIVE_PSP_TIMEOUT)
             if past:
                 txt = self.tr("APU не стартует: нет PLTRST (PSP / память / SPI-BIOS)",
                               "APU не стартує: немає PLTRST (PSP / пам'ять / SPI-BIOS)", "APU not starting: no PLTRST (PSP / memory / SPI-BIOS)")
+                if after_s0 > 1:
+                    txt += self.tr(f" — {after_s0:.0f} с после S0 (эталон {REF_S0_TO_VW:.0f})",
+                                   f" — {after_s0:.0f} с після S0 (еталон {REF_S0_TO_VW:.0f})",
+                                   f" — {after_s0:.0f}s after S0 (reference {REF_S0_TO_VW:.0f})")
                 self.set("vwrst", ERR, txt, force=True)
                 return ERR, f"{tail}: {txt}"
             if final:   # лог обірвано раніше, ніж здорова плата зазвичай знімає PLTRST (~18 с після S0)
@@ -1182,6 +1196,8 @@ class App:
         self.running = False
         self.last_rx = None
         self.raw = []                 # OLED: рядки тексту; LCD: не використовується
+        self.raw_t = []               # OLED: мітка часу (сек від першого рядка) на кожен рядок raw
+        self.t0_wall = None           # час приходу першого рядка живого захвату
         self.raw_bytes = bytearray()  # LCD: сирі байти для повторного розбору
         self.hang_reported = None
         self._bulk = False            # під час масового розбору пропускаємо перемальовку щокадру
@@ -1389,12 +1405,12 @@ class App:
                 self._bulk = False
             self.finish_file()
         elif self.raw:                                 # перерозбір тексту новою мовою
-            lines = list(self.raw)
+            lines = list(zip(self.raw, self.raw_t)) if self.raw_t else [(ln, None) for ln in self.raw]
             self.clear(keep_raw=False)
             self._bulk = True
             try:
-                for ln in lines:
-                    self.add_line(ln, live=False)
+                for ln, t in lines:
+                    self.add_line(ln, live=False, wt=t)
             finally:
                 self._bulk = False
             self.finish_file()
@@ -1732,15 +1748,29 @@ class App:
         self.root.after(500, self.tick)
 
     # ------------------------------------------------------------ лог
-    def add_line(self, ln, live):
+    def add_line(self, ln, live, wt=None):
         ln = ln.rstrip("\r")
         if not ln.strip():
             return
+        if wt is None:   # мітка «@сек » може бути вшита у збережений рядок
+            m = re.match(r"@(\d+(?:\.\d+)?)\s(.*)", ln)
+            if m:
+                wt = float(m.group(1)); ln = m.group(2)
+        if live:
+            if self.t0_wall is None:
+                self.t0_wall = time.time()
+            wt = time.time() - self.t0_wall
         self.raw.append(ln)
-        lvl, dec = self.an.feed(ln)
+        self.raw_t.append(wt)
+        lvl, dec = self.an.feed(ln, wt)
         self.hang_reported = None
         self.txt.configure(state="normal")
-        stamp = datetime.datetime.now().strftime("%H:%M:%S ") if live else ""
+        if live:
+            stamp = datetime.datetime.now().strftime("%H:%M:%S ")
+        elif wt is not None:
+            stamp = f"+{wt:7.1f}s "
+        else:
+            stamp = ""
         if stamp:
             self.txt.insert("end", stamp, "ts")
         self.txt.insert("end", ln, lvl)
@@ -1892,7 +1922,11 @@ class App:
         self.status.configure(text=self.t("file_loaded").format(f=fn))
 
     def finish_file(self):
-        r = self.an.check_hang(0, final=True)
+        el = 0
+        tw, te = getattr(self.an, "t_wall", None), getattr(self.an, "t_wall_event", None)
+        if tw is not None and te is not None:
+            el = tw - te          # реальна тиша від останньої події — для вироку офлайн
+        r = self.an.check_hang(el, final=True)
         if r:
             self.write_note(*r)
         self.render_stages()
@@ -1913,15 +1947,21 @@ class App:
         if not fn:
             return
         with open(fn, "w", encoding="utf-8") as f:
-            f.write("\n".join(self.raw) + "\n")
+            out = []
+            for i, ln in enumerate(self.raw):
+                t = self.raw_t[i] if i < len(self.raw_t) else None
+                out.append(f"@{t:.3f} {ln}" if t is not None else ln)
+            f.write("\n".join(out) + "\n")
         self.status.configure(text=self.t("saved").format(f=fn))
 
     def clear(self, keep_raw=False):
         self.an.reset()
         if self.lcd_dec is not None:
             self.lcd_dec = LcdDecoder()
+        self.t0_wall = None
         if not keep_raw:
             self.raw = []
+            self.raw_t = []
             self.raw_bytes = bytearray()
         self.txt.configure(state="normal"); self.txt.delete("1.0", "end"); self.txt.configure(state="disabled")
         self.render_stages()
