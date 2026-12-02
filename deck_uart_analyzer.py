@@ -34,7 +34,7 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.6.7"
+APP_VER = "1.6.8"
 APP_SITE = "https://repair-fix.in.ua"
 FW_URL = "https://github.com/Olarkal/Steam-Deck-UART-Analizer/tree/main/firmware"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
@@ -749,11 +749,20 @@ class Analyzer:
                 key = "s0"
             self.set(key, lvl_hang, txt, force=True)
             return lvl_hang, f"{tail}: {txt}"
-        if self.state == "S0" and self.t_vw is None and (final or elapsed > LIVE_PSP_TIMEOUT):
-            txt = self.tr("нет PLTRST после S0: APU не стартует (PSP, память, SPI-флеш BIOS)",
-                          "немає PLTRST після S0: APU не стартує (PSP, пам'ять, SPI-флеш BIOS)", "no PLTRST after S0: APU does not start (PSP, memory, BIOS SPI flash)")
-            self.set("vwrst", lvl_hang, txt, force=True)
-            return lvl_hang, f"{tail}: {txt}"
+        if self.state == "S0" and self.t_vw is None:
+            after_s0 = (self.t - self.t_s0) if (self.t is not None and self.t_s0 is not None) else 0.0
+            past = max(after_s0, elapsed) > LIVE_PSP_TIMEOUT
+            if past:
+                txt = self.tr("нет PLTRST после S0: APU не стартует (PSP, память, SPI-флеш BIOS)",
+                              "немає PLTRST після S0: APU не стартує (PSP, пам'ять, SPI-флеш BIOS)", "no PLTRST after S0: APU does not start (PSP, memory, BIOS SPI flash)")
+                self.set("vwrst", ERR, txt, force=True)
+                return ERR, f"{tail}: {txt}"
+            if final:   # лог обірвано раніше, ніж здорова плата зазвичай знімає PLTRST (~18 с після S0)
+                txt = self.tr(f"лог короткий ({after_s0:.0f} с после S0): рабочая плата молчит ~{REF_S0_TO_VW:.0f} с до PLTRST, снимите ≥60 с",
+                              f"лог короткий ({after_s0:.0f} с після S0): робоча плата мовчить ~{REF_S0_TO_VW:.0f} с до PLTRST, зніміть ≥60 с",
+                              f"log too short ({after_s0:.0f}s after S0): a good board is silent ~{REF_S0_TO_VW:.0f}s until PLTRST, capture >=60s")
+                self.set("vwrst", INFO, txt, force=True)
+                return INFO, f"{tail}: {txt}"
         if self.t_vw is not None and self.stages["os"][0] is None and self.stages["boot"][0] != WARN \
                 and (final or elapsed > LIVE_BIOS_TIMEOUT):
             last = f"0x{self.last_post[0]:04X} {self.last_post[1]}" if self.last_post else "—"
