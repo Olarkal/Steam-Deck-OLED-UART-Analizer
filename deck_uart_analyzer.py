@@ -160,9 +160,12 @@ OLED_STAGES = STAGES
 # еталонні інтервали (с) для перевірки таймінгів
 REF_S0_TO_VW = 18.37      # S0 → VW PLTRST (PSP/ABL)
 REF_VW_TO_PIN = 1.31      # VW PLTRST → Pin PLTRST
-LIVE_SEQ_TIMEOUT = 3.0    # секвенсор: немає нового кроку N с — зависання
-LIVE_PSP_TIMEOUT = 40.0   # S0 → немає PLTRST
-LIVE_BIOS_TIMEOUT = 30.0  # BIOS: немає нового POST-коду
+LIVE_SEQ_TIMEOUT = 3.0    # секвенсор: немає нового кроку N с — зависання (кроки суб-секундні)
+LIVE_PSP_TIMEOUT = 60.0   # S0 → немає PLTRST (єдиний поріг, як у LCD)
+LIVE_BIOS_TIMEOUT = 60.0  # BIOS: немає нового POST-коду
+# У збереженому OLED-лозі рядки bat:/charge не мають міток часу, тож тривалість зависання
+# з файлу не вимірюється — рахуємо heartbeat-рядки як приблизний замінник секунд.
+HB_LIMIT = 60             # стільки heartbeat-рядків поспіль ≈ довге зависання (файл)
 
 # ---------------------------------------------------------------- POST-коди
 # 16-бітний код 0xYYXX із запису «P80 : [XX,YY]»
@@ -493,6 +496,7 @@ class Analyzer:
         self.battery_ok = None
         self._last_bat = None
         self.nlines = 0
+        self.hb_idle = 0           # heartbeat-рядків поспіль (замінник часу тиші у файлі)
         self.events = []           # (рівень, текст) — для підказки
 
     def tr(self, ru, uk, en=None):
@@ -544,6 +548,12 @@ class Analyzer:
                 pass
         s = line
         out = []  # (рівень, текст)
+
+        # heartbeat (bat:/charge) без нових подій = тиша; рахуємо як замінник часу у файлі
+        if re.match(r"\s*(bat:\d|charge_request)", s):
+            self.hb_idle = getattr(self, "hb_idle", 0) + 1
+        elif s.strip():
+            self.hb_idle = 0
 
         self.nlines = getattr(self, "nlines", 0) + 1
         if any(ord(c) > 126 for c in s) and self.nlines <= 2:
@@ -727,10 +737,17 @@ class Analyzer:
 
     # ---- перевірка зависань: elapsed — секунд без нових рядків (живий режим)
     def check_hang(self, elapsed, final=False):
-        """Повертає (рівень, підказка) або None. final=True — кінець файлу."""
-        lvl_hang = WARN if final else ERR
+        """Повертає (рівень, підказку) або None. final=True — кінець файлу.
+        «Досить тиші» = або elapsed секунд (живий режим), або багато heartbeat-рядків
+        поспіль (файл, де bat:-рядки без міток часу). Короткий лог вироком не вважаємо."""
         tail = self.tr("лог обрывается", "лог обривається", "log ends") if final else self.tr("нет новых строк", "немає нових рядків", "no new lines")
-        if self.phase is not None and (final or elapsed > LIVE_SEQ_TIMEOUT):
+        hb = getattr(self, "hb_idle", 0)
+
+        def enough(timeout):
+            return elapsed > timeout or hb > HB_LIMIT
+        lvl_hang = ERR   # спрацьовує лише коли тиші справді достатньо
+
+        if self.phase is not None and enough(LIVE_SEQ_TIMEOUT):
             hint = self.seq_hint()
             key = {"G3->S5": "rsmrst" if self.stages["rsmrst"][0] is None else "s5", "S5->S3": "s3", "S3->S0": "s0"}[self.phase]
             txt = self.tr(f"секвенсор встал: {self.phase}, P_Seq {self.step}", f"секвенсор зупинився: {self.phase}, P_Seq {self.step}", f"sequencer stopped: {self.phase}, P_Seq {self.step}")
@@ -739,7 +756,7 @@ class Analyzer:
             self.set(key, lvl_hang, txt, force=True)
             return lvl_hang, f"{tail}: {txt}"
         if self.phase is None and self.state in ("S5", "S3") and self.stages["s0"][0] is None \
-                and (final or elapsed > LIVE_SEQ_TIMEOUT):
+                and enough(LIVE_SEQ_TIMEOUT):
             if self.state == "S5":
                 txt = self.tr("стоит в S5: APU не снимает SLP_S5/SLP_S4 (G11) — проверьте дежурку APU, RSMRST, кнопку PWR_BTN (J5)",
                               "стоїть у S5: APU не знімає SLP_S5/SLP_S4 (G11) — перевірте чергове живлення APU, RSMRST, кнопку PWR_BTN (J5)", "stuck in S5: APU does not release SLP_S5/SLP_S4 (G11) — check APU standby power, RSMRST, PWR_BTN (J5)")
@@ -751,20 +768,20 @@ class Analyzer:
             return lvl_hang, f"{tail}: {txt}"
         if self.state == "S0" and self.t_vw is None:
             after_s0 = (self.t - self.t_s0) if (self.t is not None and self.t_s0 is not None) else 0.0
-            past = max(after_s0, elapsed) > LIVE_PSP_TIMEOUT
+            past = after_s0 > LIVE_PSP_TIMEOUT or enough(LIVE_PSP_TIMEOUT)
             if past:
-                txt = self.tr("нет PLTRST после S0: APU не стартует (PSP, память, SPI-флеш BIOS)",
-                              "немає PLTRST після S0: APU не стартує (PSP, пам'ять, SPI-флеш BIOS)", "no PLTRST after S0: APU does not start (PSP, memory, BIOS SPI flash)")
+                txt = self.tr("APU не стартует: нет PLTRST (PSP / память / SPI-BIOS)",
+                              "APU не стартує: немає PLTRST (PSP / пам'ять / SPI-BIOS)", "APU not starting: no PLTRST (PSP / memory / SPI-BIOS)")
                 self.set("vwrst", ERR, txt, force=True)
                 return ERR, f"{tail}: {txt}"
             if final:   # лог обірвано раніше, ніж здорова плата зазвичай знімає PLTRST (~18 с після S0)
-                txt = self.tr(f"лог короткий ({after_s0:.0f} с после S0): рабочая плата молчит ~{REF_S0_TO_VW:.0f} с до PLTRST, снимите ≥60 с",
-                              f"лог короткий ({after_s0:.0f} с після S0): робоча плата мовчить ~{REF_S0_TO_VW:.0f} с до PLTRST, зніміть ≥60 с",
-                              f"log too short ({after_s0:.0f}s after S0): a good board is silent ~{REF_S0_TO_VW:.0f}s until PLTRST, capture >=60s")
+                txt = self.tr("лог короткий — снимите ≥60 с после S0",
+                              "лог короткий — зніміть ≥60 с після S0",
+                              "log too short — capture >=60s after S0")
                 self.set("vwrst", INFO, txt, force=True)
                 return INFO, f"{tail}: {txt}"
         if self.t_vw is not None and self.stages["os"][0] is None and self.stages["boot"][0] != WARN \
-                and (final or elapsed > LIVE_BIOS_TIMEOUT):
+                and enough(LIVE_BIOS_TIMEOUT):
             last = f"0x{self.last_post[0]:04X} {self.last_post[1]}" if self.last_post else "—"
             txt = self.tr(f"BIOS встал на коде {last}", f"BIOS зупинився на коді {last}", f"BIOS stopped at code {last}")
             for k in ("abl", "bios2", "video", "boot", "os"):
@@ -1081,9 +1098,9 @@ class LcdAnalyzer:
                             "APU not starting: PSP / memory / SPI-BIOS")
                 self.set("apu",ERR,txt,force=True); return ERR,f"{tail}: {txt}"
             if final:
-                txt=self.tr(f"лог короткий ({after_s0:.0f} с после S0): рабочая плата молчит до ~16 с, снимите ≥60 с",
-                            f"лог короткий ({after_s0:.0f} с після S0): робоча плата мовчить до ~16 с, зніміть ≥60 с",
-                            f"log too short ({after_s0:.0f}s after S0): good board silent until ~16s, capture >=60s")
+                txt=self.tr("лог короткий — снимите ≥60 с после S0",
+                            "лог короткий — зніміть ≥60 с після S0",
+                            "log too short — capture >=60s after S0")
                 self.set("apu",INFO,txt,force=True); return INFO,f"{tail}: {txt}"
         if self.stages["apu"][0]==OK and self.stages["os"][0] is None and (past or (final and after_s0>LCD_PSP_TIMEOUT)):
             lvl=WARN if final else ERR
@@ -1702,11 +1719,16 @@ class App:
 
     def tick(self):
         if self.running and self.last_rx:
-            r = self.an.check_hang(time.time() - self.last_rx)
+            sil = time.time() - self.last_rx          # секунд тиші від останньої активності
+            r = self.an.check_hang(sil)
             if r and r != self.hang_reported:
                 self.hang_reported = r
                 self.write_note(*r)
                 self.render_stages()
+            elif not self.hang_reported and sil >= 2:  # живий лічильник тиші у статусі
+                self.status.configure(text=self.tr(f"тишина: {sil:.0f} с",
+                                                   f"тиша: {sil:.0f} с",
+                                                   f"silence: {sil:.0f} s"))
         self.root.after(500, self.tick)
 
     # ------------------------------------------------------------ лог
@@ -1783,7 +1805,7 @@ class App:
             else:
                 ref_val = exp
                 dev_val = dev
-            st, n = self._wrap_cell(st, 40)       # довгий «Стан» переноситься на наступний рядок
+            st, n = self._wrap_cell(st, 52, max_lines=2)   # не більше 2 рядків на клітинку
             maxlines = max(maxlines, n)
             self.tree.insert("", "end", text=name, values=(
                 st,
@@ -1798,13 +1820,17 @@ class App:
         self.update_sigtree()
 
     @staticmethod
-    def _wrap_cell(s, width):
-        """Переносить довгий текст на кілька рядків (через \\n). Повертає (текст, к-сть рядків)."""
+    def _wrap_cell(s, width, max_lines=2):
+        """Переносить довгий текст (через \\n), не більше max_lines рядків — щоб один
+        довгий блок не розтягував висоту всіх рядків таблиці. Повертає (текст, к-сть)."""
         if not s:
             return s, 1
         lines = []
         for part in s.split("\n"):
             lines += textwrap.wrap(part, width=width) or [""]
+        if len(lines) > max_lines:           # зайве — в останній рядок із «…»
+            lines = lines[:max_lines]
+            lines[-1] = lines[-1][:width - 1].rstrip() + "…"
         return "\n".join(lines), len(lines)
 
     def update_sigtree(self):
