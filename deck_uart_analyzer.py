@@ -34,7 +34,7 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.6.9"
+APP_VER = "1.6.10"
 APP_SITE = "https://repair-fix.in.ua"
 FW_URL = "https://github.com/Olarkal/Steam-Deck-UART-Analizer/tree/main/firmware"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
@@ -1475,10 +1475,18 @@ class App:
         cur_last, ref_last = last_reached(cur), last_reached(ref)
         head = [(PLAIN, f'{tr("Эталон","Еталон","Reference")} «{self.ref_name}»: {tr("дошёл до","дійшов до","reached")} {nm.get(ref_last,"—")}'),
                 (PLAIN, f'{tr("Текущий","Поточний","Current")}: {tr("дошёл до","дійшов до","reached")} {nm.get(cur_last,"—")}')]
-        # перша розбіжність: еталон пройшов етап (OK), поточний — ні
-        div = next((k for k in order if ref.stages[k][0] == OK and cur.stages[k][0] != OK), None)
+        # Реальна точка зупинки. WARN-етапи (дисплей/АКБ на стенді) НЕ є зупинкою —
+        # плата їх проходить далі, тож їх пропускаємо. Спершу шукаємо перший ERR
+        # (справжня помилка/зависання), інакше — перший етап, який еталон пройшов (OK),
+        # а поточний не досяг УЗАГАЛІ (None).
+        div = next((k for k in order if cur.stages[k][0] == ERR), None)
+        if div is None:
+            div = next((k for k in order if ref.stages[k][0] == OK and cur.stages[k][0] is None), None)
         crit = []
         short = False
+        # короткий OLED-лог: vwrst помічено як INFO («лог короткий») — це не вирок
+        if cur.stages.get("vwrst", [None])[0] == INFO:
+            short = True
         if div is not None:
             stat = cur.stages[div][1] or tr("не достигнут","не досягнуто","not reached")
             crit.append((ERR, f'⛔ {tr("Останавливается на","Зупиняється на","Stops at")} «{nm[div]}»: {stat}'))
@@ -1491,6 +1499,12 @@ class App:
                 crit.append((ERR, f'⛔ {r[0]}: {r[4]}'))
         # контекст: АКБ / екран відрізняються (пояснює різницю, не поломка)
         ctx = []
+        # OLED: дисплей/АКБ як WARN — стендовий артефакт, не точка зупинки
+        for key in ("panel", "battery"):
+            if key in cur.stages and ref.stages.get(key, [None])[0] == OK and cur.stages[key][0] in (WARN, INFO):
+                ctx.append((INFO, f'{nm.get(key,key)}: {tr("эталон","еталон","ref")} OK, '
+                                  f'{tr("текущий","поточний","current")} «{cur.stages[key][1]}» '
+                                  f'({tr("стенд, не поломка","стенд, не поломка","bench, not a fault")})'))
         if hasattr(cur, "signal_rows"):
             cr = {x[0]: x for x in cur.signal_rows()}
             rr = {x[0]: x for x in ref.signal_rows()}
