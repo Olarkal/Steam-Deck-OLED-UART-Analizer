@@ -167,6 +167,23 @@ LIVE_BIOS_TIMEOUT = 60.0  # BIOS: немає нового POST-коду
 # з файлу не вимірюється — рахуємо heartbeat-рядки як приблизний замінник секунд.
 HB_LIMIT = 60             # стільки heartbeat-рядків поспіль ≈ довге зависання (файл)
 
+# Віхи прогресу OLED за реальними рядками лога (монотонний порядок до ОС).
+# Для порівняння з еталоном: показуємо, на якій віх-рядку поточний зупинився
+# і який рядок мав бути наступним за еталоном. Назви — як у лозі EC (універсальні).
+OLED_MILE = [
+    (r"5V_S5_ON by SEQ",          "5V_S5_ON by SEQ"),
+    (r"S5_ON_Here",               "S5_ON_Here"),
+    (r"RSMRST_High_Here",         "RSMRST_High_Here"),
+    (r"power state 6 = S5->S3",   "power state 6 = S5->S3"),
+    (r"power state 7 = S3->S0",   "power state 7 = S3->S0"),
+    (r"power state 4 = S0",       "power state 4 = S0"),
+    (r"VW PLTRST_L deasserted",   "VW PLTRST_L deasserted"),
+    (r"Pin PLTRST_L deasserted",  "Pin PLTRST_L deasserted"),
+    (r"Processing platform reset","Processing platform reset"),
+    (r"P80 : ",                   "POST (P80)"),
+    (r"KB enable",                "KB enable"),
+]
+
 # ---------------------------------------------------------------- POST-коди
 # 16-бітний код 0xYYXX із запису «P80 : [XX,YY]»
 # Insyde H2O (PostCode.h) — 0x02XX; AMD AGESA — за серверними мануалами Gigabyte (EPYC),
@@ -500,6 +517,8 @@ class Analyzer:
         self.t_wall = None         # час від першого рядка (жива/збережена мітка «@сек»), якщо є
         self.t_wall_event = None   # те саме для останнього НЕ-heartbeat рядка
         self.t_s0_wall = None      # мітка часу на момент входу в S0
+        self.seq_seen = False      # секвенсор живлення вже запускався у цьому циклі
+        self.reboots = 0           # скільки разів плата перезапустилася під час запуску
         self.events = []           # (рівень, текст) — для підказки
 
     def tr(self, ru, uk, en=None):
@@ -568,11 +587,26 @@ class Analyzer:
         elif any(ord(c) > 126 for c in s):
             out.append((WARN, self.tr("помехи на UART (проверьте землю и скорость)", "завади на UART (перевірте землю і швидкість)", "UART noise (check ground and baud rate)")))
 
+        # секвенсор живлення вже пішов — запам'ятовуємо (для детекції аварійного перезапуску)
+        if re.search(r"Power sequence run|5V_S5_ON by SEQ|\bP_Seq \d", s):
+            self.seq_seen = True
+        # «... EC get power !! rsts:(0)» — рядок перезапуску EC (сміття на початку рядка — норма).
+        # Перший старт платі штатний; але якщо секвенсор уже йшов — це АВАРІЙНИЙ перезапуск
+        # (reset-pin): плата не тримає живлення й перезавантажується по колу → червоним.
+        if "EC get power" in s and "rsts" in s:
+            if self.seq_seen:
+                self.reboots += 1
+                out.append((ERR, self.tr(
+                    f"ПЕРЕЗАПУСК платы (reset-pin) во время запуска — цикл #{self.reboots}: плата не держит питание",
+                    f"ПЕРЕЗАПУСК плати (reset-pin) під час запуску — цикл #{self.reboots}: плата не тримає живлення",
+                    f"BOARD REBOOT (reset-pin) during startup — cycle #{self.reboots}: board can't hold power")))
+                self.events.append(out[-1])
+                self.seq_seen = False
         if "UART initialized after reboot" in s:
             if self.stages["s0"][0] is not None:
                 out.append((ERR, self.tr("EC ПЕРЕЗАГРУЗИЛСЯ во время работы", "EC ПЕРЕЗАВАНТАЖИВСЯ під час роботи", "EC REBOOTED while running")))
                 self.events.append(out[-1])
-            else:
+            elif self.reboots == 0:
                 out.append((INFO, self.tr("старт EC", "старт EC", "EC start")))
         if re.search(r"Reset cause:.*(watchdog|panic|hard|brownout)", s, re.I):
             out.append((ERR, self.tr("аварийная причина сброса EC", "аварійна причина скидання EC", "abnormal EC reset cause")))
@@ -1466,60 +1500,106 @@ class App:
         order = [s[0] for s in cur.STAGES]
         nm = {s[0]: {"ru": s[1], "uk": s[2], "en": s[3]}[self.lang] for s in cur.STAGES}
 
-        def last_reached(a):
-            r = None
-            for k in order:
-                if a.stages[k][0] is not None:
-                    r = k
-            return r
-        cur_last, ref_last = last_reached(cur), last_reached(ref)
-        head = [(PLAIN, f'{tr("Эталон","Еталон","Reference")} «{self.ref_name}»: {tr("дошёл до","дійшов до","reached")} {nm.get(ref_last,"—")}'),
-                (PLAIN, f'{tr("Текущий","Поточний","Current")}: {tr("дошёл до","дійшов до","reached")} {nm.get(cur_last,"—")}')]
-        # Реальна точка зупинки. WARN-етапи (дисплей/АКБ на стенді) НЕ є зупинкою —
-        # плата їх проходить далі, тож їх пропускаємо. Спершу шукаємо перший ERR
-        # (справжня помилка/зависання), інакше — перший етап, який еталон пройшов (OK),
-        # а поточний не досяг УЗАГАЛІ (None).
-        div = next((k for k in order if cur.stages[k][0] == ERR), None)
-        if div is None:
-            div = next((k for k in order if ref.stages[k][0] == OK and cur.stages[k][0] is None), None)
-        crit = []
-        short = False
-        # короткий OLED-лог: vwrst помічено як INFO («лог короткий») — це не вирок
-        if cur.stages.get("vwrst", [None])[0] == INFO:
-            short = True
-        if div is not None:
-            stat = cur.stages[div][1] or tr("не достигнут","не досягнуто","not reached")
-            crit.append((ERR, f'⛔ {tr("Останавливается на","Зупиняється на","Stops at")} «{nm[div]}»: {stat}'))
-            after = (cur.t - cur.t_s0) if (getattr(cur, "t_s0", None) is not None) else None
-            if div in ("apu", "mem") and after is not None and after <= LCD_PSP_TIMEOUT:
-                short = True
-        # критичні відхилення сигналів (лише надійні — chk)
-        if hasattr(cur, "signal_devs"):
-            for r in cur.signal_devs():
-                crit.append((ERR, f'⛔ {r[0]}: {r[4]}'))
-        # контекст: АКБ / екран відрізняються (пояснює різницю, не поломка)
+        # ---- OLED: порівняння за реальними рядками-віхами лога ----
+        if type(cur) is Analyzer:
+            cur_lines = list(self.raw)
+            try:
+                ref_lines = self.ref_blob.decode("utf-8", "replace").splitlines()
+            except Exception:
+                ref_lines = []
+            def present(lines):
+                return {i for i, (rx, _) in enumerate(OLED_MILE) if any(re.search(rx, l) for l in lines)}
+            cp, rp = present(cur_lines), present(ref_lines)
+            cmax = max(cp) if cp else -1
+            missing = next((i for i in range(cmax + 1, len(OLED_MILE)) if i in rp), None)
+            pnums = [int(m.group(1)) for l in cur_lines for m in [re.search(r"P_Seq (\d+)", l)] if m]
+            last_pseq = pnums[-1] if pnums else None
+            looped = sum(1 for l in cur_lines if "reset-pin power-on" in l) > 1
+            stop = OLED_MILE[cmax][1] if cmax >= 0 else tr("старт EC", "старт EC", "EC start")
+            pseq_txt = f" (P_Seq {last_pseq})" if last_pseq is not None else ""
+            reb = f' → {tr("перезапуск (reset-pin)","перезапуск (reset-pin)","reboot (reset-pin)")}' if looped else ""
+            rep = [(PLAIN, f'{tr("Текущий лог остановился на","Поточний лог зупинився на","Current log stopped at")} «{stop}»{pseq_txt}{reb}')]
+            if missing is not None:
+                exp = OLED_MILE[missing][1]
+                rep.append((PLAIN, f'{tr("Ожидался шаг (эталон)","Очікувався крок (еталон)","Expected step (reference)")}: «{exp}»'))
+                rep.append((PLAIN, ""))
+                verr = next((cur.stages[k][1] for k in order if cur.stages[k][0] == ERR and cur.stages[k][1]), None)
+                if looped:
+                    why = tr("плата перезапускается, до этого шага не доходит",
+                             "плата перезапускається, до цього кроку не доходить",
+                             "board reboots before reaching this step")
+                elif cur.stages.get("vwrst", [None])[0] == INFO:
+                    why = tr("лог короткий — снимите ≥60 с после S0",
+                             "лог короткий — зніміть ≥60 с після S0",
+                             "log too short — capture ≥60s after S0")
+                elif verr:
+                    why = verr
+                else:
+                    why = tr("этап не наступил, лог обрывается раньше",
+                             "етап не настав, лог обривається раніше",
+                             "step did not occur, log ends earlier")
+                rep.append((ERR, f'⛔ {tr("Не выполнен","Не виконано","Not done")}: «{exp}» — {why}'))
+            else:
+                rep.append((OK, tr("Расхождений с эталоном нет — дошёл так же далеко.",
+                                   "Розбіжностей з еталоном немає — дійшов так само далеко.",
+                                   "No divergence — reached as far as the reference.")))
+            ctx = []
+            for key in ("panel", "battery"):
+                if ref.stages.get(key, [None])[0] == OK and cur.stages.get(key, [None])[0] in (WARN, INFO):
+                    ctx.append((INFO, f'{nm.get(key,key)}: {tr("эталон","еталон","ref")} OK, '
+                                      f'{tr("текущий","поточний","current")} «{cur.stages[key][1]}» '
+                                      f'({tr("стенд, не поломка","стенд, не поломка","bench, not a fault")})'))
+            if ctx:
+                rep += [(PLAIN, ""), (PLAIN, tr("Контекст (не поломка платы):","Контекст (не поломка плати):","Context (not a board fault):"))] + ctx
+            self._compare_popup(rep)
+            return
+
+        # ---- LCD: порівняння за декодованими подіями кадрів (стадії) ----
+        def present(a):
+            return {i for i, k in enumerate(order) if a.stages[k][0] is not None}
+        cp, rp = present(cur), present(ref)
+        cmax = max(cp) if cp else -1
+        missing = next((i for i in range(cmax + 1, len(order)) if i in rp), None)
+        # перезапуск: кілька BOOT-кадрів (event_id==1) у поточному
+        looped = False
+        try:
+            looped = sum(1 for fr in LcdDecoder().feed(bytes(self.raw_bytes)) if fr.get("event_id") == 1) > 1
+        except Exception:
+            pass
+        stop = nm.get(order[cmax], "—") if cmax >= 0 else tr("старт", "старт", "start")
+        reb = f' → {tr("перезапуск (BOOT)","перезапуск (BOOT)","reboot (BOOT)")}' if looped else ""
+        rep = [(PLAIN, f'{tr("Текущий лог остановился на","Поточний лог зупинився на","Current log stopped at")} «{stop}»{reb}')]
+        if missing is not None:
+            exp = nm.get(order[missing], "—")
+            rep.append((PLAIN, f'{tr("Ожидался шаг (эталон)","Очікувався крок (еталон)","Expected step (reference)")}: «{exp}»'))
+            rep.append((PLAIN, ""))
+            verr = next((cur.stages[k][1] for k in order if cur.stages[k][0] == ERR and cur.stages[k][1]), None)
+            if looped:
+                why = tr("плата перезапускается, до этого шага не доходит",
+                         "плата перезапускається, до цього кроку не доходить",
+                         "board reboots before reaching this step")
+            elif verr:
+                why = verr
+            else:
+                why = tr("шаг не наступил, лог обрывается раньше",
+                         "крок не настав, лог обривається раніше",
+                         "step did not occur, log ends earlier")
+            rep.append((ERR, f'⛔ {tr("Не выполнен","Не виконано","Not done")}: «{exp}» — {why}'))
+        else:
+            rep.append((OK, tr("Расхождений с эталоном нет — дошёл так же далеко.",
+                               "Розбіжностей з еталоном немає — дійшов так само далеко.",
+                               "No divergence — reached as far as the reference.")))
+        # надійні сигнали, що не вийшли на рівень (реальні несправності LCD)
+        for r in (cur.signal_devs() if hasattr(cur, "signal_devs") else []):
+            rep.append((ERR, f'⛔ {r[0]}: {r[4]}'))
+        # контекст: АКБ / екран (різні умови стенда — не поломка)
         ctx = []
-        # OLED: дисплей/АКБ як WARN — стендовий артефакт, не точка зупинки
-        for key in ("panel", "battery"):
-            if key in cur.stages and ref.stages.get(key, [None])[0] == OK and cur.stages[key][0] in (WARN, INFO):
-                ctx.append((INFO, f'{nm.get(key,key)}: {tr("эталон","еталон","ref")} OK, '
-                                  f'{tr("текущий","поточний","current")} «{cur.stages[key][1]}» '
-                                  f'({tr("стенд, не поломка","стенд, не поломка","bench, not a fault")})'))
         if hasattr(cur, "signal_rows"):
             cr = {x[0]: x for x in cur.signal_rows()}
             rr = {x[0]: x for x in ref.signal_rows()}
             for key in (tr("АКБ","АКБ","Battery"), tr("Экран","Екран","Display")):
                 if key in cr and key in rr and cr[key][2] != rr[key][2]:
                     ctx.append((INFO, f'{key}: {tr("эталон","еталон","ref")} «{rr[key][4]}», {tr("текущий","поточний","current")} «{cr[key][4]}»'))
-        if short:
-            ctx.append((WARN, tr("Текущий лог короткий — снимите ≥60 с после S0, прежде чем делать вывод.",
-                                 "Поточний лог короткий — зніміть ≥60 с після S0, перш ніж робити висновок.",
-                                 "Current log is short — capture ≥60s after S0 before concluding.")))
-        rep = head + [(PLAIN, "")]
-        if crit:
-            rep += [(PLAIN, tr("Критичные различия:","Критичні відмінності:","Critical differences:"))] + crit
-        else:
-            rep += [(OK, tr("Критичных различий с эталоном нет.","Критичних відмінностей з еталоном немає.","No critical differences from the reference."))]
         if ctx:
             rep += [(PLAIN, ""), (PLAIN, tr("Контекст (не поломка платы):","Контекст (не поломка плати):","Context (not a board fault):"))] + ctx
         self._compare_popup(rep)
