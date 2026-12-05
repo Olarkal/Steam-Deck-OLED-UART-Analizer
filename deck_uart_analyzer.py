@@ -34,7 +34,7 @@ except ImportError:  # програма відкриває файли логів
     serial = None
 
 APP_NAME = "Repair-Fix UART analyzer"
-APP_VER = "1.6.10"
+APP_VER = "1.7.0"
 APP_SITE = "https://repair-fix.in.ua"
 FW_URL = "https://github.com/Olarkal/Steam-Deck-UART-Analizer/tree/main/firmware"
 APP_COPY = "© 2026 Repair-Fix · repair-fix.in.ua"
@@ -489,6 +489,35 @@ def L(lang, ru, uk, en=None):
     return uk
 
 
+# Причини скидання EC («[Reset cause: <name>]») → (рівень, ru, uk, en).
+# Класифікує ребут: живлення / APU / EC / норма.
+RESET_CAUSE = {
+    "reset-pin":   (ERR, "питание не держится, что-то дёргает reset (brownout/защита)",
+                         "живлення не тримається, щось смикає reset (brownout/захист)",
+                         "power not held, something pulls reset (brownout/protection)"),
+    "brownout":    (ERR, "просадка питания — рельса провалилась",
+                         "просадка живлення — рейка провалилася",
+                         "supply sagged — a rail collapsed"),
+    "low-battery": (ERR, "низкое питание (АКБ или вход просел)",
+                         "низьке живлення (АКБ або вхід просів)",
+                         "low power (battery or input sagged)"),
+    "ap-watchdog": (ERR, "APU завис или крашнулся",
+                         "APU завис або крашнувся",
+                         "APU hung or crashed"),
+    "watchdog":    (ERR, "зависла прошивка EC",
+                         "зависла прошивка EC",
+                         "EC firmware hung"),
+    "power-on":    (INFO, "холодное включение (норма)", "холодне ввімкнення (норма)", "cold power-on (normal)"),
+    "hard":        (INFO, "жёсткий сброс (запрошен)", "жорстке скидання (запрошено)", "hard reset (requested)"),
+    "soft":        (INFO, "мягкий сброс (запрошен)", "м'яке скидання (запрошено)", "soft reset (requested)"),
+    "sysjump":     (INFO, "переход RO→RW (норма)", "перехід RO→RW (норма)", "RO→RW jump (normal)"),
+    "hibernate":   (INFO, "выход из hibernate", "вихід з hibernate", "resume from hibernate"),
+    "rtc-alarm":   (INFO, "пробуждение по RTC", "пробудження по RTC", "RTC-alarm wake"),
+    "wake-pin":    (INFO, "пробуждение по пину", "пробудження по піну", "wake-pin"),
+    "usb-resume":  (INFO, "пробуждение по USB", "пробудження по USB", "USB resume"),
+}
+
+
 class Analyzer:
     """Розбір рядків логу. feed() повертає (рівень, розшифровка) і оновлює етапи."""
 
@@ -608,11 +637,19 @@ class Analyzer:
                 self.events.append(out[-1])
             elif self.reboots == 0:
                 out.append((INFO, self.tr("старт EC", "старт EC", "EC start")))
-        if re.search(r"Reset cause:.*(watchdog|panic|hard|brownout)", s, re.I):
-            out.append((ERR, self.tr("аварийная причина сброса EC", "аварійна причина скидання EC", "abnormal EC reset cause")))
-            self.events.append(out[-1])
-        if re.search(r"\b(panic|exception|assert fail|watchdog)\b", s, re.I) and "Reset cause" not in s:
-            out.append((ERR, self.tr("сбой прошивки EC", "збій прошивки EC", "EC firmware fault")))
+        mrc = re.search(r"Reset cause:\s*([a-z0-9\-]+)", s, re.I)
+        if mrc:
+            name = mrc.group(1).lower()
+            if name in RESET_CAUSE:
+                lvl, ru, uk, en = RESET_CAUSE[name]
+                txt = self.tr(f"причина сброса: {name} — {ru}", f"причина скидання: {name} — {uk}", f"reset cause: {name} — {en}")
+                out.append((lvl, txt))
+                if lvl == ERR:
+                    self.events.append((ERR, txt))
+            else:
+                out.append((INFO, self.tr(f"причина сброса: {name}", f"причина скидання: {name}", f"reset cause: {name}")))
+        if re.search(r"\*\*\s*PANIC|PANIC_SW_|\bexception\b|assert fail", s, re.I):
+            out.append((ERR, self.tr("сбой прошивки EC (panic/exception)", "збій прошивки EC (panic/exception)", "EC firmware fault (panic/exception)")))
             self.events.append(out[-1])
 
         if "Jumping to image RW" in s or "system_run_image_rw" in s:
@@ -705,10 +742,21 @@ class Analyzer:
                 out.append((WARN, self.tr("уход в сон / выключение (S0 → S3)", "перехід у сон / вимкнення (S0 → S3)", "going to sleep / shutdown (S0 → S3)")))
             out.append((OK, self.tr(f"состояние: {st}", f"стан: {st}", f"state: {st}")))
 
-        m = re.search(r"P_Seq (\d+)", s)
-        if m:
-            self.step = int(m.group(1))
-            out.append((OK, f"{self.phase or ''} P_Seq {self.step}"))
+        mf = re.search(r"P_Seq (\d+)\s*Failed", s)
+        if mf:
+            self.step = int(mf.group(1))
+            txt = self.tr(f"шаг секвенса P_Seq {self.step} ПРОВАЛЕН ({self.phase or '—'})",
+                          f"крок секвенсу P_Seq {self.step} ПРОВАЛЕНО ({self.phase or '—'})",
+                          f"power-seq step P_Seq {self.step} FAILED ({self.phase or '—'})")
+            out.append((ERR, txt)); self.events.append((ERR, txt))
+            if self.phase:
+                key = {"G3->S5": "rsmrst" if self.stages["rsmrst"][0] is None else "s5", "S5->S3": "s3", "S3->S0": "s0"}[self.phase]
+                self.set(key, ERR, txt, force=True)
+        else:
+            m = re.search(r"P_Seq (\d+)", s)
+            if m:
+                self.step = int(m.group(1))
+                out.append((OK, f"{self.phase or ''} P_Seq {self.step}"))
         if "RTC reset deassert" in s:
             out.append((OK, self.tr("сброс RTC снят", "скидання RTC знято", "RTC reset released")))
         if "5V_S5_ON" in s:
@@ -732,6 +780,27 @@ class Analyzer:
             self.warm_done = True
             self.set("warm", OK)
             out.append((OK, self.tr("тёплый сброс платформы (норма для AMD)", "тепле скидання платформи (норма для AMD)", "platform warm reset (normal for AMD)")))
+
+        # EC опитує «пульс» APU — надійно відрізняє «APU мовчить» від «APU завис»
+        if "Heartbeat Can't Read" in s or "Can't get APU status" in s:
+            txt = self.tr("APU не отвечает — EC не может его опросить (нет питания APU или связи)",
+                          "APU не відповідає — EC не може його опитати (немає живлення APU або зв'язку)",
+                          "APU not answering — EC can't poll it (no APU power or comms)")
+            out.append((ERR, txt)); self.events.append((ERR, txt))
+            if self.stages["vwrst"][0] is None:
+                self.set("vwrst", ERR, txt)
+        elif "Heartbeat don't change" in s:
+            txt = self.tr("APU завис — пульс замер (питание есть, но стоит)",
+                          "APU завис — пульс завмер (живлення є, але стоїть)",
+                          "APU hung — heartbeat frozen (powered but stuck)")
+            out.append((ERR, txt)); self.events.append((ERR, txt))
+        elif "Heartbeat Running" in s:
+            out.append((OK, self.tr("APU живой — пульс идёт", "APU живий — пульс іде", "APU alive — heartbeat running")))
+        if "APU PMFW Stop" in s or "APU PMFW no changed" in s:
+            txt = self.tr("у APU встало управление питанием (PMFW не работает)",
+                          "в APU стало керування живленням (PMFW не працює)",
+                          "APU power management stopped (PMFW not running)")
+            out.append((ERR, txt)); self.events.append((ERR, txt))
 
         m = self.P80.search(s)
         if m:
